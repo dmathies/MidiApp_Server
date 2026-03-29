@@ -24,8 +24,9 @@
         <GroupBox x:Name="groupBox_Left" Header="Activity" Margin="5,4,5,0" Grid.Column="0" Grid.Row="1">
             <Grid Margin="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*"/>
-                    <ColumnDefinition Width="1*"/>
+                    <ColumnDefinition Width="123*"/>
+                    <ColumnDefinition Width="32*"/>
+                    <ColumnDefinition Width="155*"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -35,11 +36,11 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="100*"/>
                 </Grid.RowDefinitions>
-                <Label x:Name="label" Content="MQ IP Address:" VerticalAlignment="Center" Margin="0" Height="16" HorizontalContentAlignment="Stretch"/>
-                <Label x:Name="ipInputMQ" Margin="0,2,26,2" VerticalAlignment="Top" Height="24" Grid.Column="1"/>
-                <Label x:Name="label_Copy" Content="ArtNet Interface" VerticalAlignment="Center" Margin="0" Height="16" HorizontalContentAlignment="Stretch" Grid.Row="1"/>
-                <Label x:Name="ipInputTX" Margin="0,2,26,2" VerticalAlignment="Top" Height="24" Grid.Column="1" Grid.Row="1"/>
-                <Ellipse x:Name="ConnectionLED" HorizontalAlignment="Right" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Column="1" Margin="0">
+                <Label x:Name="label" Content="MQ IP Address:" VerticalAlignment="Center" Height="16" HorizontalContentAlignment="Stretch"/>
+                <Label x:Name="ipInputMQ" Margin="0,0,26,0" VerticalAlignment="Center" Height="24" Grid.Column="2"/>
+                <Label x:Name="label_Copy" Content="ArtNet Interface:" VerticalAlignment="Center" Height="16" HorizontalContentAlignment="Stretch" Grid.Row="1"/>
+                <Label x:Name="ipInputTX" Margin="0,0,26,0" VerticalAlignment="Center" Height="24" Grid.Column="2" Grid.Row="1"/>
+                <Ellipse x:Name="ConnectionLED" HorizontalAlignment="Left" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Column="2" Margin="135,0,0,0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -47,8 +48,8 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <Label x:Name="labelActivity" Content="MIDI Activity" Margin="0" VerticalAlignment="Center" Height="16" Grid.Row="3"/>
-                <Ellipse x:Name="ActivityLED" Margin="0,2" Stroke="Black" HorizontalAlignment="Right" Width="20" Height="20" VerticalAlignment="Center" Grid.Row="3" Grid.Column="1">
+                <Label x:Name="labelActivity" Content="MIDI Activity" VerticalAlignment="Center" Height="16" Grid.Row="3"/>
+                <Ellipse x:Name="ActivityLED" Margin="135,0,0,0" Stroke="Black" HorizontalAlignment="Left" Width="20" Height="20" VerticalAlignment="Center" Grid.Row="3" Grid.Column="2">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -56,7 +57,7 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <Ellipse x:Name="ArtNetActivityLED" HorizontalAlignment="Right" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Row="1" Grid.Column="1" Margin="0">
+                <Ellipse x:Name="ArtNetActivityLED" HorizontalAlignment="Left" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Row="1" Grid.Column="2" Margin="135,0,0,0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -64,6 +65,8 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
+                <Button x:Name="button_reconnectMQ" Grid.Column="1" Content="&#xE149;" HorizontalAlignment="Left" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Reconnect MagicQ" Click="button_reconnectMQ_Click"/>
+                <Button x:Name="button_reconnectMIDI" Grid.Column="1" Grid.Row="3" Content="&#xE149;" HorizontalAlignment="Left" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Reconnect Midi" Click="button_reconnectMIDI_Click"/>
             </Grid>
         </GroupBox>
         <GroupBox x:Name="groupBox_Right" Header="Attributes" Margin="0,4,5,41" Grid.Column="1" Grid.Row="1">

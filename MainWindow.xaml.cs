@@ -32,13 +32,15 @@ namespace MidiApp
     public partial class MainWindow : AdonisUI.Controls.AdonisWindow
     {
 
-#if NDEBUG
+#if DEBUG
         //static string MIDI_DEVICE_NAME = "X-TOUCH";
         //        static string MIDI_DEVICE_NAME = "Launchpad Pro";
         static string MIDI_DEVICE_NAME = "LoopBe";
 #else
         static string MIDI_DEVICE_NAME = "X-TOUCH";
 #endif
+
+
 
         double TILT_RANGE = 270.0;
         bool TILT_INVERT = false;
@@ -139,8 +141,11 @@ namespace MidiApp
             }
             catch (Exception e)
             {
-                MessageBox.Show("Cannot parse resource file\n" + e.Message, "Resource File Problem", MessageBoxButton.OK, MessageBoxImage.Stop);
-                Close();
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show("Cannot parse resource file\n" + e.Message, "Resource File Problem", MessageBoxButton.OK, MessageBoxImage.Stop);
+                    Close();
+                }), DispatcherPriority.ApplicationIdle);
             }
         }
 
@@ -169,8 +174,13 @@ namespace MidiApp
             }
             catch (System.IO.FileNotFoundException)
             {
-                MessageBox.Show("Cannot find resource file\n" + resourceFileName, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Stop);
-                Close();
+                // schedule the error dialog and close to run after load completes
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show("Cannot find resource file\n" + resourceFileName, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Stop);
+                    Close();
+                }), DispatcherPriority.ApplicationIdle);
+
                 return null;
             }
         }
@@ -629,7 +639,7 @@ namespace MidiApp
                             }
 
                         }
-                        // fspot/start/<mouse1 spots list>#<mouse2 spots list>@<viewID>
+                        // fspot/start/<mouse1 spots list>$message+<mouse2 spots list>$message@<viewID>
                         else if (parts[1].Equals("fspot"))
                         {
                             if (parts.Length >= 2)
@@ -664,15 +674,36 @@ namespace MidiApp
 
                                         foreach (string s in ids.Split('+'))
                                         {
-                                            foreach (string idspot in s.Split(','))
+                                            string spots = s;
+                                            string message = "";
+                                            int message_Pos = spots.IndexOf("!");
+                                            if (message_Pos != -1)
                                             {
+                                                message = spots.Substring(message_Pos + 1);
+                                                spots = spots.Substring(0, message_Pos);
+                                            }
+
+                                            foreach (string i in spots.Split(','))
+                                            {
+                                                string idspot = i;
+                                                int zoom_Pos = idspot.IndexOf("z");
+                                                if (zoom_Pos != -1)
+                                                {
+                                                    //message = idspot.Substring(zoom_Pos + 1);
+                                                    idspot = idspot.Substring(0, zoom_Pos);
+                                                }
+
                                                 int headId = Int32.Parse(idspot);
                                                 foreach (Follow_Spot spot in m_spots)
                                                 {
                                                     if (spot.Head == headId)
+                                                    {
                                                         spot.MouseControlID = mouse;
+                                                        spot.MouseControlID = mouse;
+                                                    }
                                                 }
                                             }
+                                            SendClientMessage(mouse, message, spots, 3);
 
                                             mouse++;
                                         }
@@ -715,6 +746,10 @@ namespace MidiApp
                                         spot.MouseControlID = -1;
                                     }
 
+                                    SendClientMessage(0, "", "", 3);
+                                    SendClientMessage(1, "", "", 3);
+                                    SendClientMessage(2, "", "", 3);
+
                                     //if (m_threeDWindow != null)
                                     //{
                                     //    context.Post(delegate (object dummy)
@@ -723,15 +758,65 @@ namespace MidiApp
                                     //    }, null);
                                     //}
                                 }
+                                // fspot/message/message+message
+                                // fspot/message
+                                else if (parts[2] == "message")
+                                {
+
+                                    string ids = msg.ToString();
+                                    int viewID = -1;
+                                    ids = ids.Replace("\"", "");
+
+                                    if (!ids.EndsWith("/"))
+                                    {
+                                        ids = ids.Substring(ids.LastIndexOf('/') + 1);
+                                        if (parts.Length == 3)
+                                        {
+                                            ids = "";
+                                        }
+                                        int mouse = 0;
+
+                                        foreach (string message in ids.Split('+'))
+                                        {
+                                            if (message != "$")
+                                                SendClientMessage(mouse, message, "0", 3);
+                                        }
+                                    }
+                                }
                             }
 
+                        }
+                        else if (parts[1].Equals("sel"))
+                        {
+                            if (parts.Length >= 2)
+                            {
+                                if (Int32.TryParse(parts[2], out int selected_pb))
+                                {
+                                    ChannelMessageBuilder builder = new ChannelMessageBuilder();
+                                    for (int j = 0; j < 9; j++)
+                                    {
+                                        buttons[j + 40 - 16] = false;
+                                    }
+                                    buttons[selected_pb +39 - 16] = true;
+                                    selectedPlayback = selected_pb;
+                                    Console.WriteLine("selectedPlayback: " + selectedPlayback);
+                                    builder.Command = ChannelCommand.NoteOn;
+                                    for (int j = 0; j < 9; j++)
+                                    {
+                                        builder.Data1 = j + 40;
+                                        builder.Data2 = buttons[j + 40 - 16] ? 2 : 0;
+                                        builder.Build();
+                                        outDevice.Send(builder.Result);
+                                    }
+                                }
+                            }
                         }
 
                     }
                 }
-                catch (System.Exception)
+                catch (System.Exception e)
                 {
-
+                    Console.WriteLine("Exception Thrown" + e);
                 }
 
                 try
@@ -745,6 +830,80 @@ namespace MidiApp
                 }
             }
         }
+
+        public void SendClientMessage(int clientID, String message, String spots, int timeout)
+        {
+            clientMesage msg = new clientMesage();
+
+            msg.clientID = clientID;
+            msg.message = WebUtility.UrlDecode(message);
+            msg.spots = new int[spots.Split(',').Length];
+            msg.zooms = new int[msg.spots.Length];
+            msg.HeightOffsets = new double[msg.spots.Length];
+            msg.timeout = timeout;
+
+            int p = 0;
+            foreach (string s in spots.Split(','))
+            {
+                if (s.Length > 0)
+                {
+                    string idspot = s;
+                    string num="";
+                    int zoom_Pos = idspot.IndexOf("z");
+                    int ho_Pos = 0;
+                    if (zoom_Pos != -1)
+                    {
+                        num = idspot.Substring(zoom_Pos + 1);
+                        ho_Pos = num.IndexOf("h");
+                        if (ho_Pos != -1)
+                        {
+                            msg.HeightOffsets[p] = Double.Parse(num.Substring(ho_Pos + 1));
+
+                            num = num.Substring(0, ho_Pos);
+                        }
+                        msg.zooms[p]= Int32.Parse(num);
+                        idspot = idspot.Substring(0, zoom_Pos);
+                    }
+
+                    msg.spots[p++] = Int32.Parse(idspot);
+                }
+            }
+            if (p == 0)
+                msg.spots = null;
+
+            System.IO.MemoryStream stream = new System.IO.MemoryStream();
+            BinaryFormatter serializer = new BinaryFormatter();
+            serializer.Serialize(stream, msg);
+            byte[] buffer = new byte[stream.Length + 3];
+            buffer[0] = (byte)MessageType.Message; // Message
+            buffer[1] = (byte)(stream.Length / 256);
+            buffer[2] = (byte)(stream.Length & 0xFF);
+            stream.ToArray();
+
+            Array.Copy(stream.ToArray(), 0, buffer, 3, stream.Length);
+
+            if (clientID < clientHandlers.Length)
+            {
+                ClientHandler ch = clientHandlers[clientID];
+
+                if (ch != null)
+                {
+                    try
+                    {
+                        Socket client = ch.getClient();
+
+                        if (client.Connected)
+                            client.Send(buffer, (int)stream.Length + 3, SocketFlags.None);
+                    }
+                    catch (Exception)
+                    {
+                        ch.shutdown();
+                    }
+                }
+            }
+
+        }
+
 
         public void Mover(object sender, System.Windows.Input.MouseEventArgs e)
         {
@@ -805,14 +964,7 @@ namespace MidiApp
                     mqConnection_Thread.Start();
                 }
 
-                inDevice.ChannelMessageReceived += HandleChannelMessageReceived;
-                inDevice.SysCommonMessageReceived += HandleSysCommonMessageReceived;
-                inDevice.SysExMessageReceived += HandleSysExMessageReceived;
-                inDevice.SysRealtimeMessageReceived += HandleSysRealtimeMessageReceived;
-                inDevice.Error += new EventHandler<ErrorEventArgs>(inDevice_Error);
-
-                if (!MIDI_DEVICE_NAME.Contains("Loop"))
-                    inDevice.StartRecording();
+                setupIndevice();
 
                 ChannelMessageBuilder builder = new ChannelMessageBuilder();
 
@@ -880,6 +1032,7 @@ namespace MidiApp
                     spot.Universe = v.Universe;
                     spot.Address = v.Address;
                     spot.MouseControlID = -1;
+                    spot.setFixtureType((string)(v.Fixture.Value));
 
                     Point3D p;
                     switch ((int)v.Bar)
@@ -901,14 +1054,29 @@ namespace MidiApp
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Error!",
+                // use BeginInvoke so we don't close the window re-entrantly while loading
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show(ex.Message, "Error!",
                     MessageBoxButton.OK, MessageBoxImage.Stop);
-                Close();
+                    Close();
+                }), DispatcherPriority.ApplicationIdle);
             }
 
             // this.Topmost = true;
         }
 
+        private void setupIndevice()
+        {
+            inDevice.ChannelMessageReceived += HandleChannelMessageReceived;
+            inDevice.SysCommonMessageReceived += HandleSysCommonMessageReceived;
+            inDevice.SysExMessageReceived += HandleSysExMessageReceived;
+            inDevice.SysRealtimeMessageReceived += HandleSysRealtimeMessageReceived;
+            inDevice.Error += new EventHandler<ErrorEventArgs>(inDevice_Error);
+
+            if (!MIDI_DEVICE_NAME.Contains("Loop"))
+                inDevice.StartRecording();
+        }
 
         public static IEnumerable<(IPAddress Address, IPAddress NetMask)> GetAddressesFromInterfaceType(NetworkInterfaceType? interfaceType = null,
     Func<NetworkInterface, bool> predicate = null)
@@ -963,12 +1131,13 @@ namespace MidiApp
                         {
                             if (dmx.Universe == spot.Universe)
                             {
-                                double pan = Math.Round(((dmx.DmxData[spot.Address + (PAN_DMX_OFFSET - 1)] * 256) + dmx.DmxData[spot.Address + (PAN_DMX_OFFSET)]) / 65535.0 * PAN_RANGE - (PAN_RANGE / 2), 3);
-                                double tilt = Math.Round(((dmx.DmxData[spot.Address + (TILT_DMX_OFFSET - 1)] * 256) + dmx.DmxData[spot.Address + (TILT_DMX_OFFSET)]) / 65535.0 * (TILT_RANGE) - (TILT_RANGE/2), 3);
-                                if (PAN_INVERT)
+                                double pan = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE - 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE -1)]) / 65535.0 * spot.FixtureType.PanRange - (spot.FixtureType.PanRange / 2), 3);
+                                double tilt = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE- 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE - 1)]) / 65535.0 * (spot.FixtureType.TiltRange) - (spot.FixtureType.TiltRange / 2), 3);
+
+                                if (spot.FixtureType.PanInvert)
                                     pan = -pan;
 
-                                if (TILT_INVERT)
+                                if (spot.FixtureType.TiltInvert)
                                     tilt = -tilt;
 
                                 spot.Pan = pan;
@@ -994,7 +1163,9 @@ namespace MidiApp
                     }, null);
 
                     if ((spotsOnMouseControl()) && ((dmx.Universe != (short)ARTNET_TXUniverse)))
-                        updateDMX(dmx.DmxData);
+                    {
+                        updateDMX(dmx.DmxData, (byte)(dmx.Universe - ARTNET_TXUniverse));
+                    }
                 }
             }
 
@@ -1006,7 +1177,7 @@ namespace MidiApp
             BinaryFormatter serializer = new BinaryFormatter();
             serializer.Serialize(stream, m_spots);
             byte[] buffer = new byte[stream.Length + 3];
-            buffer[0] = 2; // Position Update
+            buffer[0] = (byte)MessageType.SpotUpdate; // Position Update
             buffer[1] = (byte)(stream.Length / 256);
             buffer[2] = (byte)(stream.Length & 0xFF);
             stream.ToArray();
@@ -1026,7 +1197,7 @@ namespace MidiApp
                         if (client.Connected)
                             client.Send(buffer, (int)stream.Length + 3, SocketFlags.None);
                     }
-                    catch (Exception w)
+                    catch (Exception)
                     {
                         ch.shutdown();
                     }
@@ -1044,8 +1215,8 @@ namespace MidiApp
 
             m_socket.NewPacket += ArtNet_NewPacket;
 
-            //            var addresses = GetAddressesFromInterfaceType();
-            //            var addr = addresses.ToArray()[2];
+            var addresses = GetAddressesFromInterfaceType();
+            var addr = addresses.ToArray()[2];
 
             m_socket.Open(ARTNET_RXIPAddress, ARTNET_RXSubNetMask);
 
@@ -1082,7 +1253,8 @@ namespace MidiApp
 
         private void inDevice_Error(object source, ErrorEventArgs e)
         {
-            MessageBox.Show(e.Error.Message, "Error!", MessageBoxButton.OK, MessageBoxImage.Stop);
+            Dispatcher.Invoke(() =>
+            { MessageBox.Show(e.Error.Message, "Error!", MessageBoxButton.OK, MessageBoxImage.Stop); }, DispatcherPriority.ApplicationIdle);
         }
 
         private void HandleChannelMessageReceived(object source, ChannelMessageEventArgs e)
@@ -1371,7 +1543,7 @@ namespace MidiApp
             updateDMX();
         }
 
-        public void updateDMX(byte[] packet)
+        public void updateDMX(byte[] packet, byte universe)
         {
             ArtNetSequence++;
 
@@ -1381,7 +1553,7 @@ namespace MidiApp
                 {
                     Sequence = ArtNetSequence,
                     Physical = 1,
-                    Universe = (short)ARTNET_TXUniverse,
+                    Universe = (short)(ARTNET_TXUniverse+ universe-1),
                     DmxData = packet
                 });
             }
@@ -1392,7 +1564,7 @@ namespace MidiApp
                 {
                     Sequence = ArtNetSequence,
                     Physical = 1,
-                    Universe = (short)ARTNET_TXUniverse,
+                    Universe = (short)(ARTNET_TXUniverse + universe - 1),
                     DmxData = packet
                 }, address);
             }
@@ -1401,31 +1573,44 @@ namespace MidiApp
 
         public void updateDMX()
         {
-            byte[] packet = new byte[512];
+            HashSet<int> universes = new HashSet<int>();
 
             foreach (Follow_Spot spot in m_spots)
             {
-                double pan = spot.Pan;
-                double tilt = spot.Tilt;
-
-                if (PAN_INVERT)
-                    pan = -pan;
-
-                if (TILT_INVERT)
-                    tilt = -tilt;
-
-                int PanDMX = (int)Math.Round((((pan + (PAN_RANGE/2)) / PAN_RANGE) * 65535.0), 0);
-                int TiltDMX = (int)Math.Round((((tilt + (TILT_RANGE/2)) / TILT_RANGE) * 65535.0), 0);
-
-                packet[spot.Address +(PAN_DMX_OFFSET - 1)] = (byte)(PanDMX / 256);
-                packet[spot.Address +(PAN_DMX_OFFSET)] = (byte)(PanDMX % 256);
-                packet[spot.Address + (TILT_DMX_OFFSET - 1)] = (byte)(TiltDMX / 256);
-                packet[spot.Address + (TILT_DMX_OFFSET)] = (byte)(TiltDMX % 256);
+                universes.Add(spot.Universe);
             }
 
-            updateDMX(packet);
-        }
+            foreach (byte universe in universes)
+            {
+                byte[] packet = new byte[512];
 
+                foreach (Follow_Spot spot in m_spots)
+                {
+                    if (universe == spot.Universe)
+                    {
+                        double pan = spot.Pan;
+                        double tilt = spot.Tilt;
+
+                        if (spot.FixtureType.PanInvert)
+                            pan = -pan;
+
+                        if (spot.FixtureType.TiltInvert)
+                            tilt = -tilt;
+
+                        int PanDMX = (int)Math.Round((((pan + (spot.FixtureType.PanRange / 2)) / spot.FixtureType.PanRange) * 65535.0), 0);
+                        int TiltDMX = (int)Math.Round((((tilt + (spot.FixtureType.TiltRange / 2)) / spot.FixtureType.TiltRange) * 65535.0), 0);
+
+                        packet[spot.Address + (spot.FixtureType.PanDMX_BASE - 2)] = (byte)(PanDMX / 256);
+                        packet[spot.Address + (spot.FixtureType.PanDMX_BASE - 1)] = (byte)(PanDMX % 256);
+                        packet[spot.Address + (spot.FixtureType.TiltDMX_BASE - 2)] = (byte)(TiltDMX / 256);
+                        packet[spot.Address + (spot.FixtureType.TiltDMX_BASE - 1)] = (byte)(TiltDMX % 256);
+                        packet[spot.Address + (spot.FixtureType.ZoomDMX_BASE - 2)] = (byte)(spot.Zoom);
+                    }
+                }
+
+                updateDMX(packet, universe);
+            }
+        }
 
         // Thread signal.  
         public static ManualResetEvent allDone = new ManualResetEvent(false);
@@ -1489,6 +1674,21 @@ namespace MidiApp
             }
         }
 
+        private void button_reconnectMQ_Click(object sender, RoutedEventArgs e)
+        {
+            setupMQListener();
+        }
+
+        private void button_reconnectMIDI_Click(object sender, RoutedEventArgs e)
+        {
+            inDevice?.Close();
+            inDevice = null;
+            outDevice?.Close();
+            outDevice = null;
+            LookForXTouch();
+            if (inDevice!=null)
+                setupIndevice();
+        }
     }
 
 
@@ -1559,12 +1759,12 @@ namespace MidiApp
                     int count = client.Receive(buffer, 1, SocketFlags.None);
                     mainWindow.FSactivity(clientID);
 
-                    switch (buffer[0])
+                    switch ((MessageType)buffer[0])
                     {
-                        case 0:
+                        case MessageType.Initialize:
                             Console.WriteLine("Server Command: " + buffer[0]);
                             break;
-                        case 1:
+                        case MessageType.ConfigureClient:
                             {
                                 client.Receive(buffer, 1, 1, SocketFlags.None);
                                 clientID = buffer[1] - 1;
@@ -1611,14 +1811,14 @@ namespace MidiApp
                                     if (client.Connected)
                                         client.Send(op_buffer, length + 4, SocketFlags.None);
                                 }
-                                catch (Exception w)
+                                catch (Exception)
                                 {
                                     shutdown();
                                 }
                             }
                             break;
 
-                        case 2:
+                        case MessageType.SpotUpdate:
                             {
                                 client.Receive(buffer, 1, 2, SocketFlags.None);
                                 int res_length = buffer[1] * 256 + buffer[2];
@@ -1642,6 +1842,12 @@ namespace MidiApp
                                         MainWindow.m_spots[i].Tilt = newspots[i].Tilt;
 
                                         MainWindow.m_spots[i].Target = newspots[i].Target;
+
+                                        MainWindow.m_spots[i].Zoom = newspots[i].Zoom;
+
+                                        MainWindow.m_spots[i].HeightOffset = newspots[i].HeightOffset;
+;
+                                        // Console.WriteLine("Zoom{i}=" + newspots[i].Zoom);
                                     }
                                 }
 
@@ -1657,11 +1863,30 @@ namespace MidiApp
 
                 }
             }
-            catch (Exception w)
+            catch (Exception)
             {
                 shutdown();
             }
 
         }
     }
+}
+
+[Serializable]
+public struct clientMesage
+{
+    public int clientID;
+    public String message;
+    public int[] spots;
+    public int[] zooms;
+    public double[] HeightOffsets;
+    public int timeout;
+}
+
+enum MessageType
+{
+    Initialize = 0,
+    ConfigureClient = 1,
+    SpotUpdate = 2,         // Spot position update
+    Message = 3            //Message box
 }
