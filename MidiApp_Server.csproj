@@ -61,8 +61,8 @@
     <Reference Include="Rug.Osc, Version=1.2.5.17694, Culture=neutral, processorArchitecture=MSIL">
       <HintPath>packages\Rug.Osc.1.2.5\lib\Rug.Osc.dll</HintPath>
     </Reference>
-    <Reference Include="Sanford.Multimedia.Midi, Version=6.6.2.0, Culture=neutral, processorArchitecture=MSIL">
-      <HintPath>packages\Sanford.Multimedia.Midi.6.6.2\lib\net20\Sanford.Multimedia.Midi.dll</HintPath>
+    <Reference Include="Sanford.Multimedia.Midi, Version=6.7.2.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\Sanford.Multimedia.Midi.6.7.3\lib\net461\Sanford.Multimedia.Midi.dll</HintPath>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Buffers, Version=4.0.3.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
@@ -109,9 +109,6 @@
     <Compile Include="SettingsWindow.xaml.cs">
       <DependentUpon>SettingsWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="XTouchSearchWindow.xaml.cs">
-      <DependentUpon>XTouchSearchWindow.xaml</DependentUpon>
-    </Compile>
     <Page Include="Ipv4TextBox.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -132,10 +129,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Page Include="SettingsWindow.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="XTouchSearchWindow.xaml">
-      <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
@@ -171,9 +164,6 @@
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="XTouch.jpg" />
-  </ItemGroup>
-  <ItemGroup>
     <Resource Include="Title.jpg" />
   </ItemGroup>
   <ItemGroup>
@@ -181,9 +171,6 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="TitleDk.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <Resource Include="XTouch.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Haukcode.ArtNet\ArtNet\ArtNet.csproj">

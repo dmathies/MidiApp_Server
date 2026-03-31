@@ -61,10 +61,24 @@ namespace MidiApp
                 var parts = ip.ToString().Split('.');
                 if (parts.Length == 4)
                 {
-                    Part1.Text = parts[0];
-                    Part2.Text = parts[1];
-                    Part3.Text = parts[2];
-                    Part4.Text = parts[3];
+                    // mark internal update to avoid TextChanged auto-advance
+                    _updatingInternally = true;
+                    try
+                    {
+                        Part1.Text = parts[0];
+                        Part2.Text = parts[1];
+                        Part3.Text = parts[2];
+                        Part4.Text = parts[3];
+                    }
+                    finally
+                    {
+                        _updatingInternally = false;
+                    }
+
+                    // update Address property from the boxes and then focus the first part
+                    UpdateAddressFromBoxes();
+                    Part1.Focus();
+                    Part1.SelectAll();
                 }
             }
         }
@@ -154,6 +168,10 @@ namespace MidiApp
         {
             var tb = sender as TextBox;
             if (tb == null)
+                return;
+
+            // If we're updating boxes programmatically, don't perform user-focused behavior
+            if (_updatingInternally)
                 return;
 
             // Clamp anything odd that slipped through

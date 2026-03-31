@@ -40,6 +40,8 @@ namespace MidiApp
                 }
             }
             catch { }
+
+            // centering will be handled after Loaded once layout is complete
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -75,9 +77,43 @@ namespace MidiApp
                         try { ipv4ArtNetTx.Address = (string)res.Network.ArtNet.TXIP; } catch { }
                         try { ipv4ArtNetTxMask.Address = (string)res.Network.ArtNet.TXSubNetMask; } catch { }
                         try { chkSameTx.IsChecked = (string)res.Network.ArtNet.TXIP == (string)res.Network.ArtNet.RXIP && (string)res.Network.ArtNet.TXSubNetMask == (string)res.Network.ArtNet.RXSubNetMask; } catch { }
+                    try { txtMidiDevice.Text = (string)res.Midi.DeviceName; } catch { }
+                    try { cmbLogLevel.ItemsSource = new[] { "Debug", "Info", "Error" }; cmbLogLevel.SelectedItem = (string)res.Logging?.Level ?? "Error"; } catch { cmbLogLevel.ItemsSource = new[] { "Debug", "Info", "Error" }; cmbLogLevel.SelectedItem = "Error"; }
                     }
                 }
                 catch { }
+
+            // Center after layout has been performed. Use Render priority to ensure ActualWidth/Height are ready.
+            try
+            {
+                this.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        if (this.Owner != null)
+                        {
+                            double left = this.Owner.Left + (this.Owner.Width - this.ActualWidth) / 2;
+                            double top = this.Owner.Top + (this.Owner.Height - this.ActualHeight) / 2;
+
+                            // clamp to visible screen bounds
+                            var screen = System.Windows.SystemParameters.WorkArea;
+                            if (left < screen.Left) left = screen.Left;
+                            if (top < screen.Top) top = screen.Top;
+                            if (left + this.ActualWidth > screen.Right) left = screen.Right - this.ActualWidth;
+                            if (top + this.ActualHeight > screen.Bottom) top = screen.Bottom - this.ActualHeight;
+
+                            this.Left = left;
+                            this.Top = top;
+                        }
+                        else
+                        {
+                            this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                        }
+                    }
+                    catch { }
+                }), System.Windows.Threading.DispatcherPriority.Render);
+            }
+            catch { }
             }
             catch { }
         }
@@ -137,9 +173,51 @@ namespace MidiApp
                     MainWindow.AppResources.Network.osc.TXPort = t;
                 }
 
+                // MIDI - persist immediately so this value is saved even if later updates fail
+                try
+                {
+                    if (MainWindow.AppResources.Midi == null) MainWindow.AppResources.Midi = new Newtonsoft.Json.Linq.JObject();
+                    MainWindow.AppResources.Midi.DeviceName = txtMidiDevice.Text;
+
+                    // attempt to save right away and report any error
+                    var mwSave = Application.Current.Windows.Cast<Window>().FirstOrDefault(w => w is MainWindow) as MainWindow;
+                    try
+                    {
+                        mwSave?.saveAppResource();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Failed to save MIDI device to resource file:\n" + ex.Message, "Save Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                }
+                catch { }
+
+                // Logging level
+                try
+                {
+                    if (MainWindow.AppResources.Logging == null) MainWindow.AppResources.Logging = new Newtonsoft.Json.Linq.JObject();
+                    MainWindow.AppResources.Logging.Level = (string)(cmbLogLevel.SelectedItem ?? "Error");
+                }
+                catch { }
+
                 // ArtNet
                 if (MainWindow.AppResources.Network.ArtNet == null) MainWindow.AppResources.Network.ArtNet = new Newtonsoft.Json.Linq.JObject();
-                MainWindow.AppResources.Network.ArtNet.RXIP = cmbArtNetRxIP.SelectedItem;
+                // Save RX IP and mask as strings. SelectedItem is an InterfaceAddress wrapper.
+                try
+                {
+                    if (cmbArtNetRxIP.SelectedItem is MainWindow.InterfaceAddress ia)
+                    {
+                        MainWindow.AppResources.Network.ArtNet.RXIP = ia.Address.ToString();
+                        MainWindow.AppResources.Network.ArtNet.RXSubNetMask = ia.NetMask.ToString();
+                    }
+                    else
+                    {
+                        // fallback: store the SelectedItem string representation
+                        MainWindow.AppResources.Network.ArtNet.RXIP = cmbArtNetRxIP.SelectedItem?.ToString();
+                    }
+                }
+                catch { }
+
                 MainWindow.AppResources.Network.ArtNet.TXIP = ipv4ArtNetTx.Address;
                 MainWindow.AppResources.Network.ArtNet.TXSubNetMask = ipv4ArtNetTxMask.Address;
                 MainWindow.AppResources.Network.ArtNet.Broadcast = chkBroadcast.IsChecked == true;

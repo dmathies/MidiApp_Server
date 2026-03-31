@@ -1,27 +1,25 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Linq;
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading;
-using System.Timers;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
-using System.Windows.Threading;
-using Haukcode.ArtNet.Packets;
+﻿using Haukcode.ArtNet.Packets;
 using Haukcode.ArtNet.Sockets;
 using Haukcode.Sockets;
 using Rug.Osc;
 using Sanford.Multimedia;
 using Sanford.Multimedia.Midi;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.Serialization.Formatters.Binary;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+using InputDevice = Sanford.Multimedia.Midi.InputDevice;
 
 namespace MidiApp
 {
@@ -40,6 +38,27 @@ namespace MidiApp
             public IPAddress NetMask { get; set; }
             public string Display => Address != null ? $"{Address} / {NetMask}" : string.Empty;
             public override string ToString() => Display;
+        }
+
+        private void LoadLoggingSettingsFromResources()
+        {
+            try
+            {
+                if (AppResources != null)
+                {
+                    try
+                    {
+                        string lvl = (string)AppResources.Logging?.Level;
+                        if (!string.IsNullOrEmpty(lvl))
+                        {
+                            if (Enum.TryParse<LogLevel>(lvl, true, out var parsed))
+                                _logLevel = parsed;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -119,31 +138,6 @@ namespace MidiApp
             bool success = true;
             try
             {
-                // stop existing OSC receiver/sender
-                try { receiver?.Dispose(); } catch { }
-                receiver = null;
-                try { sender?.Dispose(); } catch { }
-                sender = null;
-
-                // stop TCP listener
-                try
-                {
-                    if (listener != null)
-                    {
-                        try { listener.Close(); } catch { }
-                        listener = null;
-                    }
-                    if (listenThread != null)
-                    {
-                        try { listenThread.Interrupt(); } catch { }
-                        listenThread = null;
-                    }
-                }
-                catch { }
-
-                // stop artnet
-                StopArtNetListener();
-
                 // AppResources was already updated by SettingsWindow
                 Log("Starting networking...");
                 Log("Starting OSC receiver/sender...");
@@ -159,14 +153,18 @@ namespace MidiApp
                     // ensure ListenLoop thread is running
                     try
                     {
-                        if (m_Thread != null)
+                        //if (OSC_ListenerThread != null)
+                        //{
+                        //    try { OSC_ListenerThread.Abort(); } catch { }
+                        //    OSC_ListenerThread = null;
+                        //}
+                        if ((OSC_ListenerThread == null) || (OSC_ListenerThread.ThreadState !=System.Threading.ThreadState.Running  ))
                         {
-                            try { m_Thread.Abort(); } catch { }
-                            m_Thread = null;
+                            OSC_ListenerThread?.Abort();
+                            OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop));
+                            OSC_ListenerThread.IsBackground = true;
+                            OSC_ListenerThread.Start();
                         }
-                        m_Thread = new Thread(new ThreadStart(ListenLoop));
-                        m_Thread.IsBackground = true;
-                        m_Thread.Start();
                     }
                     catch (Exception ex)
                     {
@@ -308,16 +306,59 @@ namespace MidiApp
 
         private LogWindow _logWindow;
         private List<string> _allLogLines = new List<string>();
-        private void Log(string message)
+        public enum LogLevel { Debug = 0, Info = 1, Error = 2 }
+        private LogLevel _logLevel = LogLevel.Error;
+        // Clear in-memory log buffer and update UI
+        public void ClearLogs()
         {
             try
             {
+                _allLogLines.Clear();
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { lastlogmessage.Content = string.Empty; } catch { }
+                    if (_logWindow != null)
+                    {
+                        _logWindow.SetTextSafe(string.Empty);
+                    }
+                }));
+            }
+            catch { }
+        }
+        public void Log(string message)
+        {
+            Log("INFO", message);
+        }
+
+        public void LogInfo(string message)
+        {
+            Log("INFO", message);
+        }
+
+        public void LogDebug(string message)
+        {
+            Log("DEBUG", message);
+        }
+
+        public void Log(string type, string message)
+        {
+            try
+            {
+                // determine severity from type string
+                LogLevel msgLevel = LogLevel.Info;
+                if (string.Equals(type, "DEBUG", StringComparison.OrdinalIgnoreCase)) msgLevel = LogLevel.Debug;
+                else if (string.Equals(type, "ERROR", StringComparison.OrdinalIgnoreCase)) msgLevel = LogLevel.Error;
+
+                // filter messages based on configured log level
+                if (msgLevel < _logLevel)
+                    return;
+
                 // set lastlogmessage first line (message only)
                 string firstLine = message?.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
                 Dispatcher.BeginInvoke(new Action(() => { lastlogmessage.Content = firstLine; }));
 
                 // format with timestamp and severity for detailed log
-                string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [INFO] {message}";
+                string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{type}] {message}";
                 // always keep master log list
                 try
                 {
@@ -335,10 +376,11 @@ namespace MidiApp
             catch { }
         }
 
-        private void Log(Exception ex, string message = null)
+        public void Log(Exception ex, string message = null)
         {
             try
             {
+                // Exceptions should always be logged regardless of configured level
                 string header = message ?? ex.Message;
                 // main window shows only the first line of header
                 string firstLine = header?.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
@@ -405,6 +447,11 @@ namespace MidiApp
                         Log("Restarting network...");
                         LoadNetworkSettingsFromResources();
                         RestartNetwork();
+                        // reload MIDI device setting and restart MIDI
+                        LoadMidiSettingsFromResources();
+                        RestartMidi();
+                        // reload logging level so new setting takes effect
+                        LoadLoggingSettingsFromResources();
                         Log("Network restart complete.");
                     }
                     catch { }
@@ -413,13 +460,53 @@ namespace MidiApp
             catch { }
         }
 
+        private string MIDI_DEVICE_NAME;
+
+        private void LoadMidiSettingsFromResources()
+        {
+            try
+            {
+                if (AppResources != null)
+                {
+                    try { MIDI_DEVICE_NAME = (string)AppResources.Midi.DeviceName; } catch { }
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(MIDI_DEVICE_NAME))
+            {
 #if DEBUG
-        //static string MIDI_DEVICE_NAME = "X-TOUCH";
-        //        static string MIDI_DEVICE_NAME = "Launchpad Pro";
-        static string MIDI_DEVICE_NAME = "LoopBe";
+                MIDI_DEVICE_NAME = "LoopBe";
 #else
-        static string MIDI_DEVICE_NAME = "X-TOUCH";
+                MIDI_DEVICE_NAME = "X-TOUCH";
 #endif
+            }
+        }
+
+        public bool UpdateResourceMidiDeviceName(string deviceName)
+        {
+            try
+            {
+                if (AppResources == null)
+                {
+                    AppResources = new Newtonsoft.Json.Linq.JObject();
+                }
+
+                if (AppResources.Midi == null)
+                {
+                    AppResources.Midi = new Newtonsoft.Json.Linq.JObject();
+                }
+
+                AppResources.Midi.DeviceName = deviceName;
+                saveAppResource();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to update MIDI device in resource file");
+                return false;
+            }
+        }
 
 
 
@@ -440,7 +527,7 @@ namespace MidiApp
         public InputDevice inDevice = null;
         public OutputDevice outDevice = null;
 
-        public Thread m_Thread = null;
+        public Thread OSC_ListenerThread = null;
         public Thread activity_Thread = null;
         public Thread FSactivity_Thread = null;
         public Thread ArtNetactivity_Thread = null;
@@ -513,6 +600,9 @@ namespace MidiApp
                 // getAppResource already schedules a user message and Close(); stop initialization
                 return;
             }
+            // load MIDI-specific settings from resources
+            LoadMidiSettingsFromResources();
+            LoadLoggingSettingsFromResources();
             m_ResourceLoader_Thread = new Thread(new ThreadStart(resourceLoaderLoop));
             m_ResourceLoader_Thread.IsBackground = true;
             m_ResourceLoader_Thread.Start();
@@ -656,7 +746,7 @@ namespace MidiApp
 
         Stopwatch activityTimer = Stopwatch.StartNew();
 
-        void ActivityMonitor()
+        void MidiActivityMonitor()
         {
 
             while (true)
@@ -909,7 +999,7 @@ namespace MidiApp
                 try
                 {
                     Thread.Sleep(500);
-                    if (context != null)
+                    if ((receiver!=null) && (context != null))
                     {
                         context.Post(delegate (object dummy)
                         {
@@ -952,10 +1042,21 @@ namespace MidiApp
 
                     if (outDevice != null)
                     {
-                        OscPacket pkt = receiver.Receive();
+                        OscPacket pkt = null;
+                        try
+                        {
+                            pkt = receiver.Receive();
+                        } catch (Exception re)
+                        {
+                            Log(re, "OSC Handler: Exception Thrown");
+                            //receiver = null;
+                            //Dispatcher.BeginInvoke(new Action(() => { ConnectionLED.Fill = RedFill; }));
+                            //return;
+                            continue;
+                        }
                         justRecieved = true;
 
-                        Console.WriteLine("OSC Packet: " + pkt.ToString());
+                        LogDebug("OSC Packet: " + pkt.ToString());
                         activity(1);
                         activityMQ(1);
 
@@ -977,7 +1078,7 @@ namespace MidiApp
                             bool value = ((float)(msg[0]) > 0.5f);
                             int buttonId = 64 * page + execNum;
 
-                            if (buttons[buttonId] != value)
+                            if ((buttonId>0) && (buttonId< buttons.Length) && (buttons[buttonId] != value))
                             {
                                 buttons[buttonId] = value;
 
@@ -988,7 +1089,7 @@ namespace MidiApp
                                 builder.Data2 = buttons[buttonId] ? 1 : 0;
                                 builder.Build();
                                 outDevice?.Send(builder.Result);
-                                // Console.WriteLine("SetButton: " + (buttonId).ToString() + " " + buttons[buttonId]);
+                                LogDebug("SetButton: " + (buttonId).ToString() + " " + buttons[buttonId]);
                             }
 
                         }
@@ -1036,7 +1137,7 @@ namespace MidiApp
                                         outDevice?.Send(builder.Result);
                                     }
 
-                                    //Console.WriteLine("Set Fader: " + (playback).ToString() + " " + value);
+                                    LogDebug("Set Fader: " + (playback).ToString() + " " + value);
                                 }
 
                             }
@@ -1107,7 +1208,7 @@ namespace MidiApp
                                                 }
                                             }
                                             SendClientMessage(mouse, message, spots, 3);
-
+                                            LogDebug($"Followspot Message: Channel:{mouse}, {message}, {spots}");
                                             mouse++;
                                         }
 
@@ -1152,6 +1253,7 @@ namespace MidiApp
                                     SendClientMessage(0, "", "", 3);
                                     SendClientMessage(1, "", "", 3);
                                     SendClientMessage(2, "", "", 3);
+                                    LogDebug($"Followspot Stop: Channel:0,1,2");
 
                                     //if (m_threeDWindow != null)
                                     //{
@@ -1182,7 +1284,10 @@ namespace MidiApp
                                         foreach (string message in ids.Split('+'))
                                         {
                                             if (message != "$")
+                                            {
                                                 SendClientMessage(mouse, message, "0", 3);
+                                                LogDebug($"Followspot Message: Channel:{mouse}, {message}, 0");
+                                            }
                                         }
                                     }
                                 }
@@ -1202,7 +1307,7 @@ namespace MidiApp
                                     }
                                     buttons[selected_pb +39 - 16] = true;
                                     selectedPlayback = selected_pb;
-                                    Console.WriteLine("selectedPlayback: " + selectedPlayback);
+                                    LogDebug("selectedPlayback: " + selectedPlayback);
                                     builder.Command = ChannelCommand.NoteOn;
                                     for (int j = 0; j < 9; j++)
                                     {
@@ -1219,7 +1324,7 @@ namespace MidiApp
                 }
                 catch (System.Exception e)
                 {
-                    Console.WriteLine("Exception Thrown" + e);
+                    Log(e, "OSC Handler: Exception Thrown");
                 }
 
                 try
@@ -1298,15 +1403,15 @@ namespace MidiApp
                         if (client.Connected)
                             client.Send(buffer, (int)stream.Length + 3, SocketFlags.None);
                     }
-                    catch (Exception)
+                    catch (Exception e)
                     {
                         ch.shutdown();
+                        Log(e, $"Failed to send message to client {clientID}, shutting down connection");
                     }
                 }
             }
 
         }
-
 
         public void Mover(object sender, System.Windows.Input.MouseEventArgs e)
         {
@@ -1373,13 +1478,15 @@ namespace MidiApp
                 {
                     FSactivity_Thread = new Thread(new ThreadStart(FSActivityMonitor));
                     FSactivity_Thread.IsBackground = true;
+                    FSactivity_Thread.Name = "Follow Spot Activity Monitor";
                     FSactivity_Thread.Start();
                 }
 
                 if (activity_Thread == null)
                 {
-                    activity_Thread = new Thread(new ThreadStart(ActivityMonitor));
+                    activity_Thread = new Thread(new ThreadStart(MidiActivityMonitor));
                     activity_Thread.IsBackground = true;
+                    activity_Thread.Name = "Midi Activity Monitor";
                     activity_Thread.Start();
                 }
 
@@ -1387,6 +1494,7 @@ namespace MidiApp
                 {
                     ArtNetactivity_Thread = new Thread(new ThreadStart(ArtNetActivityMonitor));
                     ArtNetactivity_Thread.IsBackground = true;
+                    ArtNetactivity_Thread.Name = "ArtNet Activity Monitor";
                     ArtNetactivity_Thread.Start();
                 }
 
@@ -1394,6 +1502,7 @@ namespace MidiApp
                 {
                     mqConnection_Thread = new Thread(new ThreadStart(mqConnection_Monitor));
                     mqConnection_Thread.IsBackground = true;
+                    mqConnection_Thread.Name = "MagicQ Activity Monitor";
                     mqConnection_Thread.Start();
                 }
 
@@ -1809,8 +1918,8 @@ namespace MidiApp
                 receiver = null;
             }
 
-            if (m_Thread != null)
-                m_Thread.Interrupt();
+            if (OSC_ListenerThread != null)
+                OSC_ListenerThread.Interrupt();
 
             // signal background loops to stop
             IsAppExiting = true;
@@ -1844,7 +1953,7 @@ namespace MidiApp
         {
 
             activity(0);
-            Console.WriteLine("Channel Message: " + e.Message.Command.ToString() + ", " + e.Message.Data1 + ", " + e.Message.Data2);
+            LogDebug("Channel Message: " + e.Message.Command.ToString() + ", " + e.Message.Data1 + ", " + e.Message.Data2);
             if ((e.Message.Command == ChannelCommand.Controller) && (e.Message.Data1 < 10))
             {
                 sender.Send(new OscMessage("/pb/" + e.Message.Data1, e.Message.Data2 / 127.0f));
@@ -1885,7 +1994,7 @@ namespace MidiApp
                     }
 
                     sender.Send(new OscMessage("/rpc", "\\07," + (attribute) + "," + (delta) + "H"));
-                    //Console.WriteLine("Controller: " + "/rpc " + "\\07, " + (attribute) + ", " + (delta) + "," + ((encoderState[e.Message.Data1 - 10]) ? "1" : "0") + "H");
+                    LogDebug("OSC Send: " + "/rpc " + "\\07, " + (attribute) + ", " + (delta) + "," + ((encoderState[e.Message.Data1 - 10]) ? "1" : "0") + "H");
                 }
                 else
                 {
@@ -1895,7 +2004,7 @@ namespace MidiApp
                         delta *= 2;
                     }
                     sender.Send(new OscMessage("/rpc", "\\08," + (attribute) + "," + (delta) + "H"));
-                    //Console.WriteLine("Controller: " +"/rpc " + "\\08, " + (attribute) + ", " + (delta) + "," +((encoderState[e.Message.Data1 - 10]) ?"1":"0")+ "H");
+                    LogDebug("OSC Send: " +"/rpc " + "\\08, " + (attribute) + ", " + (delta) + "," +((encoderState[e.Message.Data1 - 10]) ?"1":"0")+ "H");
                 }
 
                 //Console.WriteLine("Controller: " + e.Message.Data1 + ":" + e.Message.Data2);
@@ -1925,7 +2034,7 @@ namespace MidiApp
                 buttons[e.Message.Data1 - 16] = !buttons[e.Message.Data1 - 16];
 
                 sender.Send(new OscMessage("/exec/" + (e.Message.Data1 - 15), buttons[e.Message.Data1 - 16] ? 1 : 0));
-                //  Console.WriteLine("Send: /exec/" + (e.Message.Data1 - 15).ToString() + buttons[e.Message.Data1-16]);
+                LogDebug("OSC Send: /exec/" + (e.Message.Data1 - 15).ToString() + buttons[e.Message.Data1-16]);
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 >= 16) && (e.Message.Data1 <= 39) && (e.Message.Data2 == 0))
             {
@@ -1936,7 +2045,7 @@ namespace MidiApp
                 builder.Data2 = buttons[e.Message.Data1 - 16] ? 1 : 0;
                 builder.Build();
                 outDevice?.Send(builder.Result);
-                // Console.WriteLine("SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
+                LogDebug("OSC SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
                 //                sender.Send(new OscMessage("/feedback/exec"));
             }
             else if ((e.Message.Command == ChannelCommand.NoteOn) && (e.Message.Data1 >= 40) && (e.Message.Data1 <= 48) && (e.Message.Data2 >= 50))
@@ -1948,7 +2057,7 @@ namespace MidiApp
                 }
                 buttons[e.Message.Data1 - 16] = true;
                 selectedPlayback = e.Message.Data1 - 39;
-                Console.WriteLine("selectedPlayback: " + selectedPlayback);
+                LogDebug("OSC selectedPlayback: " + selectedPlayback);
                 builder.Command = ChannelCommand.NoteOn;
                 for (int j = 0; j < 9; j++)
                 {
@@ -1957,7 +2066,6 @@ namespace MidiApp
                     builder.Build();
                     outDevice?.Send(builder.Result);
                 }
-                //  Console.WriteLine("Send: /exec/" + (e.Message.Data1 - 15).ToString() + buttons[e.Message.Data1-16]);
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 >= 40) && (e.Message.Data1 <= 48) && (e.Message.Data2 == 0))
             {
@@ -1971,7 +2079,7 @@ namespace MidiApp
                     builder.Build();
                     outDevice?.Send(builder.Result);
                 }
-                //Console.WriteLine("SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
+                LogDebug("OSC SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
             }
             else if ((e.Message.Command == ChannelCommand.NoteOn) && (e.Message.Data1 >= 49) && (e.Message.Data1 <= 54) && (e.Message.Data2 >= 50))
             {
@@ -2000,10 +2108,7 @@ namespace MidiApp
                             break;
                     }
                 }
-
-                //Console.WriteLine("SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
-                //                sender.Send(new OscMessage("/feedback/exec"));
-
+                LogDebug("OSC SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 == 54))
             {
@@ -2016,7 +2121,6 @@ namespace MidiApp
                 b2.Data2 = 2;
                 b2.Build();
                 outDevice?.Send(b2.Result);
-
             }
 
         }
@@ -2032,7 +2136,7 @@ namespace MidiApp
                 {
                     result += string.Format("{0:X2} ", b);
                 }
-
+                LogDebug($"SysEx Message Received: {result}");
                 //                sysExRichTextBox.AppendText(result);
             }, null);
         }
@@ -2111,13 +2215,15 @@ namespace MidiApp
             }
             receiver = new OscReceiver(rxPort);
             receiver.Connect();
+            OscPacket osc_message;
+            receiver.TryReceive(out osc_message);
 
-            if (m_Thread != null)
+            if (OSC_ListenerThread == null)
             {
-                m_Thread.Abort();
-                m_Thread = new Thread(new ThreadStart(ListenLoop));
-                m_Thread.IsBackground = true;
-                m_Thread.Start();
+                OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop));
+                OSC_ListenerThread.IsBackground = true;
+                OSC_ListenerThread.Name = "OSC Listener Loop";
+                OSC_ListenerThread.Start();
             }
 
             if (sender != null)
@@ -2267,7 +2373,7 @@ namespace MidiApp
             }
             catch (Exception e)
             {
-                Console.WriteLine(e.ToString());
+                Log(e, "Cannot open FollowSpot Client port for listening");
             }
         }
 
@@ -2281,9 +2387,9 @@ namespace MidiApp
                     allDone.Reset();
 
                     // Start an asynchronous socket to listen for connections.  
-                    Console.WriteLine("Waiting for a connection...");
+                    LogDebug("Waiting for a followspot client connection...");
                     Socket client = listener.Accept();
-                    Console.WriteLine("Connected ...");
+                    Console.WriteLine("Followspot client: Connected ...");
                     ClientHandler ch = new ClientHandler(client, this);
 
                     ch.start();
@@ -2291,7 +2397,7 @@ namespace MidiApp
             }
             catch (Exception e)
             {
-                Console.WriteLine(e.ToString());
+                Log(e, "Exception when listening for Fspot clients");
             }
         }
 
@@ -2303,13 +2409,6 @@ namespace MidiApp
         private void button_reconnectMIDI_Click(object sender, RoutedEventArgs e)
         {
             RestartMidi();
-            //inDevice?.Close();
-            //inDevice = null;
-            //outDevice?.Close();
-            //outDevice = null;
-            //LookForXTouch();
-            //if (inDevice!=null)
-            //    setupIndevice();
         }
     }
 
@@ -2341,7 +2440,7 @@ namespace MidiApp
             }
             catch (Exception e)
             {
-                Console.WriteLine(e.ToString());
+                mainWindow?.Log(e, "Exception when listening for starting client");
             }
 
         }
@@ -2355,17 +2454,17 @@ namespace MidiApp
         {
             try
             {
-                Console.WriteLine($"Client {clientID} shutting down.");
+                mainWindow?.Log($"Client {clientID} shutting down.");
                 if (clientID >= 0)
                     mainWindow.clientHandlers[clientID] = null;
 
                 client.Shutdown(SocketShutdown.Both);
                 client.Close();
-                Console.WriteLine($"Client {clientID} shut down.");
+                mainWindow?.Log($"Client {clientID} shut down.");
             }
             catch (Exception w)
             {
-                Console.WriteLine($"Client {clientID} shut down error: {w}");
+                mainWindow?.Log(w, $"Client {clientID} shut down error");
             }
         }
 
@@ -2384,7 +2483,7 @@ namespace MidiApp
                     switch ((MessageType)buffer[0])
                     {
                         case MessageType.Initialize:
-                            Console.WriteLine("Server Command: " + buffer[0]);
+                            mainWindow?.LogDebug("Server Command: " + buffer[0]);
                             break;
                         case MessageType.ConfigureClient:
                             {
@@ -2415,7 +2514,7 @@ namespace MidiApp
                                 }
                                 mainWindow.clientHandlers[clientID] = this;
 
-                                Console.WriteLine("Server Command: " + buffer[0]);
+                                mainWindow?.LogDebug("Server Command: " + buffer[0]);
                                 String resource = Newtonsoft.Json.JsonConvert.SerializeObject(mainWindow.getAppResource());
 
                                 Encoding.Default.GetBytes(resource);
