@@ -40,6 +40,63 @@ namespace MidiApp
             public override string ToString() => Display;
         }
 
+        private void PersistSpotsToResources()
+        {
+            try
+            {
+                if (AppResources == null) AppResources = new Newtonsoft.Json.Linq.JObject();
+                var lights = new Newtonsoft.Json.Linq.JArray();
+                foreach (var s in m_spots)
+                {
+                    dynamic item = new Newtonsoft.Json.Linq.JObject();
+                    item.Head = s.Head;
+                    item.Universe = s.Universe;
+                    item.Address = s.Address;
+                    item.Fixture = new Newtonsoft.Json.Linq.JObject();
+                    item.Fixture.Value = s.FixtureTypeName;
+                    item.Bar = s.Bar;
+                    item.XOffset = s.Location.X;
+                    lights.Add(item);
+                }
+                AppResources.Lights = lights;
+                saveAppResource();
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to persist spots to resources");
+            }
+        }
+
+        private void FollwSpot_dataGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            try
+            {
+                if (FollwSpot_dataGrid.SelectedItem is Follow_Spot spot)
+                {
+                    var dlg = new FollowSpotEditor();
+                    dlg.Owner = this;
+                    dlg.LoadFromSpot(spot);
+                    var res = dlg.ShowDialog();
+                    if (res == true)
+                    {
+                        if (dlg.DeleteRequested)
+                        {
+                            m_spots.Remove(spot);
+                        }
+                        // persist m_spots to resources
+                        PersistSpotsToResources();
+                        FollwSpot_dataGrid.Items.Refresh();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to open spot editor");
+            }
+        }
+
+
+
         private void LoadLoggingSettingsFromResources()
         {
             try

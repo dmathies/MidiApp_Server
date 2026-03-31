@@ -18,12 +18,16 @@ namespace MidiApp
         [field: NonSerialized()]
         private FixtureType Fixture_Type = new MidiApp.FixtureType("Pointe");
 
+        // keep a simple name of the fixture type for persistence and UI
+        private string fixtureTypeName = "Pointe";
+
         [field: NonSerialized()]
         private int mouseControlID = -1;
 
         private int zoom = 128;  // Megapointe mode 2: Channel 30
 
         private double heightOffset = 0.0;
+        private double panOffset = 0.0;
 
         private Point3D target;
         private Point3D currentTarget;
@@ -35,6 +39,7 @@ namespace MidiApp
         public int Head { get; set; }
         public int Universe { get; set; }
         public int Address { get; set; }
+        public int Bar { get; set; }
         public Vector3D Velocity { get; set; }
         public Vector3D Acceleration { get; set; }
 
@@ -50,12 +55,21 @@ namespace MidiApp
         public int MouseControlID { get => mouseControlID; set { mouseControlID = value; OnPropertyChanged(); } }
         public int Zoom { get => zoom; set { zoom = value; OnPropertyChanged(); } }
         public double HeightOffset { get => heightOffset; set { heightOffset = value; OnPropertyChanged(); } }
+        public double PanOffset { get => panOffset; set { panOffset = value; OnPropertyChanged(); } }
 
         public FixtureType FixtureType { get => Fixture_Type; }
+
+        public string FixtureTypeName { get => fixtureTypeName; }
 
         public void setFixtureType (string type)
         {
             Fixture_Type = new FixtureType(type);
+            fixtureTypeName = type;
+        }
+
+        public static string[] GetAvailableFixtureTypes()
+        {
+            return new[] { "Pointe", "MegaPointe", "Perseo-S", "K10", "Alpha", "Mythos", "Mythos2" };
         }
 
         // Create the OnPropertyChanged method to raise the event
