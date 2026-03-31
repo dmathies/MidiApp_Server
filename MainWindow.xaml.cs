@@ -31,6 +31,387 @@ namespace MidiApp
     /// </summary>
     public partial class MainWindow : AdonisUI.Controls.AdonisWindow
     {
+        public static bool IsAppExiting = false;
+
+        // Simple wrapper so WPF bindings can target named properties (tuples cause binding issues)
+        public class InterfaceAddress
+        {
+            public IPAddress Address { get; set; }
+            public IPAddress NetMask { get; set; }
+            public string Display => Address != null ? $"{Address} / {NetMask}" : string.Empty;
+            public override string ToString() => Display;
+        }
+
+        /// <summary>
+        /// Read network settings from AppResources and apply them to in-memory fields.
+        /// Does not start/stop listeners — call RestartNetwork to apply runtime changes.
+        /// </summary>
+        public void LoadNetworkSettingsFromResources()
+        {
+            try
+            {
+                if (AppResources == null)
+                    return;
+
+                try { MQ_IPAddress = IPAddress.Parse((string)AppResources.Network.MAgicQIP); } catch { }
+
+                try { ARTNET_RXIPAddress = IPAddress.Parse((string)AppResources.Network.ArtNet.RXIP); } catch { }
+                try { ARTNET_RXSubNetMask = IPAddress.Parse((string)AppResources.Network.ArtNet.RXSubNetMask); } catch { }
+                try { ARTNET_TXIPAddress = IPAddress.Parse((string)AppResources.Network.ArtNet.TXIP); } catch { }
+                try { ARTNET_TXSubNetMask = IPAddress.Parse((string)AppResources.Network.ArtNet.TXSubNetMask); } catch { }
+                try { ARTNET_TXUseBroadcast = (bool)AppResources.Network.ArtNet.Broadcast; } catch { }
+                try { ARTNET_TXUniverse = (int)AppResources.Network.ArtNet.Universe; } catch { }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Restart OSC (receiver/sender), TCP listener and ArtNet sockets using current AppResources values.
+        /// </summary>
+        public void RestartNetwork()
+        {
+            StopNetwork();
+            StartNetwork();
+        }
+
+        public bool StopNetwork()
+        {
+            bool success = true;
+            try
+            {
+                // stop existing OSC receiver/sender
+                try { receiver?.Dispose(); } catch { }
+                receiver = null;
+                try { sender?.Dispose(); } catch { }
+                sender = null;
+
+                // stop TCP listener
+                try
+                {
+                    if (listener != null)
+                    {
+                        try { listener.Close(); } catch { }
+                        listener = null;
+                    }
+                    if (listenThread != null)
+                    {
+                        try { listenThread.Interrupt(); } catch { }
+                        listenThread = null;
+                    }
+                }
+                catch {
+                    Log("Exception when stopping OSC networking...");
+                    success= false;
+                }
+
+                // stop artnet
+                StopArtNetListener();
+            }catch {
+                Log("Exception when stopping ArtNet networking...");
+                success = false;
+            }
+
+            return success;
+        }
+
+        public bool StartNetwork()
+        {
+            bool success = true;
+            try
+            {
+                // stop existing OSC receiver/sender
+                try { receiver?.Dispose(); } catch { }
+                receiver = null;
+                try { sender?.Dispose(); } catch { }
+                sender = null;
+
+                // stop TCP listener
+                try
+                {
+                    if (listener != null)
+                    {
+                        try { listener.Close(); } catch { }
+                        listener = null;
+                    }
+                    if (listenThread != null)
+                    {
+                        try { listenThread.Interrupt(); } catch { }
+                        listenThread = null;
+                    }
+                }
+                catch { }
+
+                // stop artnet
+                StopArtNetListener();
+
+                // AppResources was already updated by SettingsWindow
+                Log("Starting networking...");
+                Log("Starting OSC receiver/sender...");
+
+                // reload values from resources
+                LoadNetworkSettingsFromResources();
+
+                // restart components
+                try
+                {
+                    setupMQListener();
+
+                    // ensure ListenLoop thread is running
+                    try
+                    {
+                        if (m_Thread != null)
+                        {
+                            try { m_Thread.Abort(); } catch { }
+                            m_Thread = null;
+                        }
+                        m_Thread = new Thread(new ThreadStart(ListenLoop));
+                        m_Thread.IsBackground = true;
+                        m_Thread.Start();
+                    }
+                    catch (Exception ex)
+                    {
+                        success = false;
+                        Log(ex, "Failed to start OSC ListenLoop thread.");
+                    }
+                }
+                catch (Exception ex) {
+                    success = false;
+                    Log(ex, "Failed to start OSC receiver/sender.");
+                }
+
+                try
+                {
+                    // restart TCP listener for clients
+                    if (MQ_IPAddress != null)
+                    {
+                        try { StartListening(MQ_IPAddress); }
+                        catch (Exception ex) { success = false; Log(ex, "Failed to start TCP listener."); }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    success = false;
+                    Log(ex, "Failed to start TCP listener.");
+                }
+
+                try
+                {
+                    Log("Starting ArtNet listener...");
+                    if (StartArtNetListener())
+                        Log("ArtNet listener started.");
+                    else
+                    {
+                        Log("ArtNet listener failed to start.");
+                        success= false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    success = false;
+                    Log(ex, "Exception when Starting ArtNet listener.");
+                }
+            }
+            catch { }
+            if (success)
+                Log("Network start complete.");
+
+            return success;
+        }
+
+        public bool StartMidi()
+        {
+            try
+            {
+                Log("Starting MIDI devices...");
+                // try to open devices based on configured device name
+                for (var d = 0; d < InputDevice.DeviceCount; d++)
+                {
+                    try
+                    {
+                        var caps = InputDevice.GetDeviceCapabilities(d);
+                        if (caps.name.Contains(MIDI_DEVICE_NAME))
+                        {
+                            inDevice = new InputDevice(d);
+                            break;
+                        }
+                    }
+                    catch (Exception ex) { Log(ex, "Error enumerating MIDI inputs"); }
+                }
+
+                for (var d = 0; d < OutputDevice.DeviceCount; d++)
+                {
+                    try
+                    {
+                        var caps = OutputDevice.GetDeviceCapabilities(d);
+                        if (caps.name.Contains(MIDI_DEVICE_NAME))
+                        {
+                            outDevice = new OutputDevice(d);
+                            break;
+                        }
+                    }
+                    catch (Exception ex) { Log(ex, "Error enumerating MIDI outputs"); }
+                }
+
+                if (inDevice != null)
+                {
+                    inDevice.Error += new EventHandler<ErrorEventArgs>(inDevice_Error);
+                    inDevice.ChannelMessageReceived += HandleChannelMessageReceived;
+                    inDevice.SysCommonMessageReceived += HandleSysCommonMessageReceived;
+                    inDevice.SysExMessageReceived += HandleSysExMessageReceived;
+                    inDevice.SysRealtimeMessageReceived += HandleSysRealtimeMessageReceived;
+                    if (!MIDI_DEVICE_NAME.Contains("Loop"))
+                        inDevice.StartRecording();
+
+                    Log("MIDI devices started.");
+                    return true;
+                }
+                else
+                {
+                    Log("Failed to start MIDI devices");
+                }
+
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to start MIDI devices");
+            }
+
+            if (context != null)
+            {
+                context.Post(delegate (object dummy)
+                {
+                    ActivityLED.Fill = RedFill;
+                }, null);
+            }
+            return false;
+        }
+
+        public bool RestartMidi()
+        {
+            try
+            {
+                Log("Restarting MIDI devices...");
+                try { inDevice?.Close(); } catch { }
+                try { outDevice?.Close(); } catch { }
+                inDevice = null;
+                outDevice = null;
+                var ok = StartMidi();
+                Log(ok ? "MIDI restart complete." : "MIDI restart failed.");
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Exception during MIDI restart");
+                return false;
+            }
+        }
+
+        private LogWindow _logWindow;
+        private List<string> _allLogLines = new List<string>();
+        private void Log(string message)
+        {
+            try
+            {
+                // set lastlogmessage first line (message only)
+                string firstLine = message?.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                Dispatcher.BeginInvoke(new Action(() => { lastlogmessage.Content = firstLine; }));
+
+                // format with timestamp and severity for detailed log
+                string formatted = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [INFO] {message}";
+                // always keep master log list
+                try
+                {
+                    _allLogLines.Add(formatted);
+                    if (_allLogLines.Count > 5000) _allLogLines.RemoveAt(0);
+                }
+                catch { }
+
+                // append to log window if open
+                if (_logWindow != null)
+                {
+                    _logWindow.AppendLineSafe(formatted);
+                }
+            }
+            catch { }
+        }
+
+        private void Log(Exception ex, string message = null)
+        {
+            try
+            {
+                string header = message ?? ex.Message;
+                // main window shows only the first line of header
+                string firstLine = header?.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                Dispatcher.BeginInvoke(new Action(() => { lastlogmessage.Content = firstLine; }));
+
+                string formattedHeader = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [ERROR] {header} - {ex.Message}";
+                string details = ex.ToString();
+                try
+                {
+                    _allLogLines.Add(formattedHeader + "\r\n" + details);
+                    if (_allLogLines.Count > 5000) _allLogLines.RemoveAt(0);
+                }
+                catch { }
+
+                if (_logWindow != null)
+                {
+                    _logWindow.AppendLineSafe(formattedHeader + "\r\n" + details);
+                }
+            }
+            catch { }
+        }
+
+        private void button_showlog_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_logWindow == null)
+                {
+                    _logWindow = new LogWindow();
+                    _logWindow.Owner = this;
+                    _logWindow.Closed += (s, ev) => { _logWindow = null; };
+                    _logWindow.Show();
+                    // flush any buffered logs into the new window
+                    try
+                    {
+                        foreach (var line in _allLogLines)
+                            _logWindow.AppendLineSafe(line);
+                    }
+                    catch { }
+                }
+                else
+                {
+                    _logWindow.Activate();
+                }
+            }
+            catch { }
+        }
+
+        private void button_settings_Click(object event_sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // show modal settings window but don't block background threads
+                var settings = new SettingsWindow();
+                settings.Owner = this;
+
+                var result = settings.ShowDialog();
+                if (result == true)
+                {
+                    // reload and restart network components (OSC, TCP listener, ArtNet)
+                    try
+                    {
+                        // AppResources was already updated by SettingsWindow
+                        Log("Restarting network...");
+                        LoadNetworkSettingsFromResources();
+                        RestartNetwork();
+                        Log("Network restart complete.");
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
 
 #if DEBUG
         //static string MIDI_DEVICE_NAME = "X-TOUCH";
@@ -125,6 +506,13 @@ namespace MidiApp
             }
 
             AppResources = getAppResource();
+            // if resources failed to load getAppResource returns null and
+            // further dynamic access (AppResources.Network...) will throw
+            if (AppResources == null)
+            {
+                // getAppResource already schedules a user message and Close(); stop initialization
+                return;
+            }
             m_ResourceLoader_Thread = new Thread(new ThreadStart(resourceLoaderLoop));
             m_ResourceLoader_Thread.IsBackground = true;
             m_ResourceLoader_Thread.Start();
@@ -144,7 +532,7 @@ namespace MidiApp
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     MessageBox.Show("Cannot parse resource file\n" + e.Message, "Resource File Problem", MessageBoxButton.OK, MessageBoxImage.Stop);
-                    Close();
+                    //Close();
                 }), DispatcherPriority.ApplicationIdle);
             }
         }
@@ -159,10 +547,16 @@ namespace MidiApp
 
         public void saveAppResource()
         {
-            string res = System.IO.File.ReadAllText(resourceFileName);
-            System.IO.File.WriteAllText(resourceFileName + ".bak", res);
+            // create a backup if the file exists
+            if (System.IO.File.Exists(resourceFileName))
+            {
+                string res = System.IO.File.ReadAllText(resourceFileName);
+                System.IO.File.WriteAllText(resourceFileName + ".bak", res);
+            }
 
-            System.IO.File.WriteAllText(resourceFileName, Newtonsoft.Json.JsonConvert.SerializeObject(AppResources));
+            // write formatted JSON for readability
+            var formatted = Newtonsoft.Json.JsonConvert.SerializeObject(AppResources, Newtonsoft.Json.Formatting.Indented);
+            System.IO.File.WriteAllText(resourceFileName, formatted);
         }
 
         public dynamic getAppResource()
@@ -174,10 +568,12 @@ namespace MidiApp
             }
             catch (System.IO.FileNotFoundException)
             {
+                MessageBox.Show("Cannot find resource file\n" + resourceFileName, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Stop);    
+                
                 // schedule the error dialog and close to run after load completes
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    MessageBox.Show("Cannot find resource file\n" + resourceFileName, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Stop);
+
                     Close();
                 }), DispatcherPriority.ApplicationIdle);
 
@@ -188,7 +584,7 @@ namespace MidiApp
         {
             DateTime time = System.IO.File.GetLastWriteTime(resourceFileName);
 
-            while (true)
+            while (!IsAppExiting)
             {
                 try
                 {
@@ -211,48 +607,48 @@ namespace MidiApp
             }
         }
 
-        public void LookForXTouch()
-        {
-            XtouchSearcher.DoWorkWithModal(this, progress =>
-            {
+        //public void LookForXTouch()
+        //{
+        //    XtouchSearcher.DoWorkWithModal(this, progress =>
+        //    {
 
-                while (inDevice == null)
-                {
-                    if (inDevice == null)
-                    {
-                        progress.Report("Searching.");
-                        for (var d = 0; d < InputDevice.DeviceCount; d++)
-                        {
-                            Console.WriteLine("Midi Input Device: " + InputDevice.GetDeviceCapabilities(d).name);
+        //        while (inDevice == null)
+        //        {
+        //            if (inDevice == null)
+        //            {
+        //                progress.Report("Searching.");
+        //                for (var d = 0; d < InputDevice.DeviceCount; d++)
+        //                {
+        //                    Console.WriteLine("Midi Input Device: " + InputDevice.GetDeviceCapabilities(d).name);
 
-                            if (InputDevice.GetDeviceCapabilities(d).name.Contains(MIDI_DEVICE_NAME))
-                            {
-                                inDevice = new InputDevice(d);
-                                break;
-                            }
-                        }
-                        Thread.Sleep(500);
-                    }
+        //                    if (InputDevice.GetDeviceCapabilities(d).name.Contains(MIDI_DEVICE_NAME))
+        //                    {
+        //                        inDevice = new InputDevice(d);
+        //                        break;
+        //                    }
+        //                }
+        //                Thread.Sleep(500);
+        //            }
 
 
-                    if (outDevice == null)
-                    {
-                        progress.Report("Searching..");
-                        for (var d = 0; d < OutputDevice.DeviceCount; d++)
-                        {
-                            Console.WriteLine("Midi Output Device: " + OutputDevice.GetDeviceCapabilities(d).name);
-                            if (OutputDevice.GetDeviceCapabilities(d).name.Contains(MIDI_DEVICE_NAME))
-                            {
-                                outDevice = new OutputDevice(d);
-                                break;
-                            }
-                        }
-                        Thread.Sleep(500);
-                    }
-                }
+        //            if (outDevice == null)
+        //            {
+        //                progress.Report("Searching..");
+        //                for (var d = 0; d < OutputDevice.DeviceCount; d++)
+        //                {
+        //                    Console.WriteLine("Midi Output Device: " + OutputDevice.GetDeviceCapabilities(d).name);
+        //                    if (OutputDevice.GetDeviceCapabilities(d).name.Contains(MIDI_DEVICE_NAME))
+        //                    {
+        //                        outDevice = new OutputDevice(d);
+        //                        break;
+        //                    }
+        //                }
+        //                Thread.Sleep(500);
+        //            }
+        //        }
 
-            });
-        }
+        //    });
+        //}
 
         Brush GreenFill = null;
         Brush RedFill = null;
@@ -274,7 +670,14 @@ namespace MidiApp
                         {
                             if (activityTimer.ElapsedMilliseconds > 200)
                             {
-                                ActivityLED.Fill = WhiteFill;
+                                if (inDevice != null)
+                                {
+                                    ActivityLED.Fill = WhiteFill;
+                                }
+                                else
+                                {
+                                    ActivityLED.Fill = RedFill;
+                                }
                             }
                         }, null);
                     }
@@ -584,7 +987,7 @@ namespace MidiApp
                                 builder.Data1 = (execNum + 16);
                                 builder.Data2 = buttons[buttonId] ? 1 : 0;
                                 builder.Build();
-                                outDevice.Send(builder.Result);
+                                outDevice?.Send(builder.Result);
                                 // Console.WriteLine("SetButton: " + (buttonId).ToString() + " " + buttons[buttonId]);
                             }
 
@@ -630,7 +1033,7 @@ namespace MidiApp
                                         builder.Data1 = playback;
                                         builder.Data2 = (byte)(value * 127.0f);
                                         builder.Build();
-                                        outDevice.Send(builder.Result);
+                                        outDevice?.Send(builder.Result);
                                     }
 
                                     //Console.WriteLine("Set Fader: " + (playback).ToString() + " " + value);
@@ -806,7 +1209,7 @@ namespace MidiApp
                                         builder.Data1 = j + 40;
                                         builder.Data2 = buttons[j + 40 - 16] ? 2 : 0;
                                         builder.Build();
-                                        outDevice.Send(builder.Result);
+                                        outDevice?.Send(builder.Result);
                                     }
                                 }
                             }
@@ -915,16 +1318,16 @@ namespace MidiApp
 
             context = SynchronizationContext.Current;
 
-            if (inDevice == null)
-            {
-                LookForXTouch();
+            //if (inDevice == null)
+            //{
+            //    LookForXTouch();
 
-                if (inDevice == null)
-                {
-                    Close();
-                    return;
-                }
-            }
+            //    if (inDevice == null)
+            //    {
+            //        Close();
+            //        return;
+            //    }
+            //}
 
             attrName.Text = attributeNames[selected_Attribute];
 
@@ -934,7 +1337,37 @@ namespace MidiApp
                 RedFill = new RadialGradientBrush(Color.FromRgb(0xFF, 0x1D, 0x1D), Color.FromRgb(0xE0, 0x00, 0x00));
                 WhiteFill = new RadialGradientBrush(Color.FromRgb(0x60, 0x80, 0x60), Color.FromRgb(0x20, 0x60, 0x20));
 
+                // start MIDI devices
+                StartMidi();
 
+                foreach (dynamic v in AppResources.Lights)
+                {
+                    Follow_Spot spot = new Follow_Spot();
+                    spot.Head = v.Head;
+                    spot.Universe = v.Universe;
+                    spot.Address = v.Address;
+                    spot.MouseControlID = -1;
+                    spot.setFixtureType((string)(v.Fixture.Value));
+
+                    Point3D p;
+                    switch ((int)v.Bar)
+                    {
+                        case 0: p = new Point3D((double)v.XOffset, 0.0, (double)AppResources.Bar0Height + 0.1); break;
+                        case -1: p = new Point3D((double)v.XOffset, (double)AppResources.BarAudienceOffset, (double)AppResources.BarAudienceHeight + 0.1); break;
+                        case 1: p = new Point3D((double)v.XOffset, (double)AppResources.Bar1Offset, (double)AppResources.Bar1Height + 0.1); break;
+                        case 2: p = new Point3D((double)v.XOffset, (double)AppResources.Bar2Offset, (double)AppResources.Bar2Height + 0.1); break;
+                        default: p = new Point3D((double)v.XOffset, (double)AppResources.Bar3Offset, (double)AppResources.Bar3Height + 0.1); break;
+                    }
+                    spot.Location = p;
+
+                    m_spots.Add(spot);
+                }
+                FollwSpot_dataGrid.ItemsSource = m_spots;
+
+
+                // initialize network using unified code path
+                LoadNetworkSettingsFromResources();
+                StartNetwork();
 
                 if (FSactivity_Thread == null)
                 {
@@ -964,15 +1397,13 @@ namespace MidiApp
                     mqConnection_Thread.Start();
                 }
 
-                setupIndevice();
-
                 ChannelMessageBuilder builder = new ChannelMessageBuilder();
 
                 builder.Command = ChannelCommand.Controller;
                 builder.Data1 = 127;
                 builder.Data2 = 0;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
 
 
 
@@ -981,7 +1412,7 @@ namespace MidiApp
                 builder.Data1 = 0;
                 builder.Data2 = 0;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
 
                 builder.Command = ChannelCommand.Controller;
 
@@ -990,21 +1421,21 @@ namespace MidiApp
                     builder.Data1 = i;
                     builder.Data2 = 0;
                     builder.Build();
-                    outDevice.Send(builder.Result);
+                    outDevice?.Send(builder.Result);
                 }
 
                 builder.Command = ChannelCommand.NoteOn;
                 builder.Data1 = 0;
                 builder.Data2 = 1;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
 
                 for (var i = 0; i < 39; i++)
                 {
                     builder.Data1 = i;
                     builder.Data2 = (i == 32) ? 2 : 0;
                     builder.Build();
-                    outDevice.Send(builder.Result);
+                    outDevice?.Send(builder.Result);
                 }
 
                 selectedPlayback = 9;
@@ -1013,44 +1444,7 @@ namespace MidiApp
                 builder.Data1 = 38;
                 builder.Data2 = 2;
                 builder.Build();
-                outDevice.Send(builder.Result);
-
-                ipInputMQ.Content = MQ_IPAddress;
-                ipInputTX.Content = ARTNET_TXIPAddress;
-
-                setupMQListener();
-                m_Thread = new Thread(new ThreadStart(ListenLoop));
-                m_Thread.IsBackground = true;
-                m_Thread.Start();
-
-                StartListening(MQ_IPAddress);
-
-                foreach (dynamic v in AppResources.Lights)
-                {
-                    Follow_Spot spot = new Follow_Spot();
-                    spot.Head = v.Head;
-                    spot.Universe = v.Universe;
-                    spot.Address = v.Address;
-                    spot.MouseControlID = -1;
-                    spot.setFixtureType((string)(v.Fixture.Value));
-
-                    Point3D p;
-                    switch ((int)v.Bar)
-                    {
-                        case 0: p = new Point3D((double)v.XOffset, 0.0, (double)AppResources.Bar0Height + 0.1); break;
-                        case -1: p = new Point3D((double)v.XOffset, (double)AppResources.BarAudienceOffset, (double)AppResources.BarAudienceHeight + 0.1); break;
-                        case 1: p = new Point3D((double)v.XOffset, (double)AppResources.Bar1Offset, (double)AppResources.Bar1Height + 0.1); break;
-                        case 2: p = new Point3D((double)v.XOffset, (double)AppResources.Bar2Offset, (double)AppResources.Bar2Height + 0.1); break;
-                        default: p = new Point3D((double)v.XOffset, (double)AppResources.Bar3Offset, (double)AppResources.Bar3Height + 0.1); break;
-                    }
-                    spot.Location = p;
-
-                    m_spots.Add(spot);
-                }
-                FollwSpot_dataGrid.ItemsSource = m_spots;
-
-                ArtNetListner();
-
+                outDevice?.Send(builder.Result);
             }
             catch (Exception ex)
             {
@@ -1066,17 +1460,6 @@ namespace MidiApp
             // this.Topmost = true;
         }
 
-        private void setupIndevice()
-        {
-            inDevice.ChannelMessageReceived += HandleChannelMessageReceived;
-            inDevice.SysCommonMessageReceived += HandleSysCommonMessageReceived;
-            inDevice.SysExMessageReceived += HandleSysExMessageReceived;
-            inDevice.SysRealtimeMessageReceived += HandleSysRealtimeMessageReceived;
-            inDevice.Error += new EventHandler<ErrorEventArgs>(inDevice_Error);
-
-            if (!MIDI_DEVICE_NAME.Contains("Loop"))
-                inDevice.StartRecording();
-        }
 
         public static IEnumerable<(IPAddress Address, IPAddress NetMask)> GetAddressesFromInterfaceType(NetworkInterfaceType? interfaceType = null,
     Func<NetworkInterface, bool> predicate = null)
@@ -1215,8 +1598,8 @@ namespace MidiApp
 
             m_socket.NewPacket += ArtNet_NewPacket;
 
-            var addresses = GetAddressesFromInterfaceType();
-            var addr = addresses.ToArray()[2];
+            //var addresses = GetAddressesFromInterfaceType();
+            //var addr = addresses.ToArray()[2];
 
             m_socket.Open(ARTNET_RXIPAddress, ARTNET_RXSubNetMask);
 
@@ -1224,6 +1607,187 @@ namespace MidiApp
             m_TXsocket.Open(ARTNET_TXIPAddress, ARTNET_TXSubNetMask);
             //            m_TXsocket.Open(addr.Address, addr.NetMask);
             m_TXsocket.EnableBroadcast = ARTNET_TXUseBroadcast;
+        }
+
+        // Selection changed handler to restart ArtNet listener when user picks a new interface
+        private void ipInputTX_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                StopArtNetListener();
+
+                object sel = (sender as ComboBox)?.SelectedItem;
+                if (TryGetAddressPair(sel, out IPAddress addr, out IPAddress mask))
+                {
+                    ARTNET_RXIPAddress = addr;
+                    ARTNET_RXSubNetMask = mask;
+                }
+
+                if (!StartArtNetListener())
+                {
+                    lblArtNetIp.ToolTip = "Failed to start ArtNet listener for this address";
+                    borderArtNet.BorderBrush = Brushes.Red;
+                    borderArtNet.BorderThickness = new Thickness(2);
+                }
+                else
+                {
+                    // restore default visuals from theme
+                    lblArtNetIp.ClearValue(FrameworkElement.ToolTipProperty);
+                    borderArtNet.ClearValue(Control.BorderBrushProperty);
+                    borderArtNet.ClearValue(Control.BorderThicknessProperty);
+
+                    // persist the successful selection to resources.json
+                    try
+                    {
+                        UpdateResourceNetworkAddresses(mqIp: null, artnetRxIp: ARTNET_RXIPAddress, artnetRxMask: ARTNET_RXSubNetMask);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception)
+            {
+                // swallow selection handler exceptions
+            }
+        }
+
+        /// <summary>
+        /// Update network entries in the resources.json and save the file.
+        /// Pass null for any value you don't want to change.
+        /// </summary>
+        public bool UpdateResourceNetworkAddresses(IPAddress mqIp = null,
+                                                  IPAddress artnetRxIp = null,
+                                                  IPAddress artnetRxMask = null,
+                                                  IPAddress artnetTxIp = null,
+                                                  IPAddress artnetTxMask = null,
+                                                  bool? txBroadcast = null,
+                                                  int? txUniverse = null)
+        {
+            try
+            {
+                // ensure structure exists
+                if (AppResources == null)
+                {
+                    AppResources = new Newtonsoft.Json.Linq.JObject();
+                }
+
+                if (AppResources.Network == null)
+                {
+                    AppResources.Network = new Newtonsoft.Json.Linq.JObject();
+                }
+
+                if (AppResources.Network.ArtNet == null)
+                {
+                    AppResources.Network.ArtNet = new Newtonsoft.Json.Linq.JObject();
+                }
+
+                if (mqIp != null)
+                    AppResources.Network.MAgicQIP = mqIp.ToString();
+
+                if (artnetRxIp != null)
+                    AppResources.Network.ArtNet.RXIP = artnetRxIp.ToString();
+
+                if (artnetRxMask != null)
+                    AppResources.Network.ArtNet.RXSubNetMask = artnetRxMask.ToString();
+
+                if (artnetTxIp != null)
+                    AppResources.Network.ArtNet.TXIP = artnetTxIp.ToString();
+
+                if (artnetTxMask != null)
+                    AppResources.Network.ArtNet.TXSubNetMask = artnetTxMask.ToString();
+
+                if (txBroadcast.HasValue)
+                    AppResources.Network.ArtNet.Broadcast = txBroadcast.Value;
+
+                if (txUniverse.HasValue)
+                    AppResources.Network.ArtNet.Universe = txUniverse.Value;
+
+                // write to disk (creates .bak via saveAppResource)
+                saveAppResource();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show("Failed to update resource file:\n" + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                }));
+                return false;
+            }
+        }
+
+        private bool TryGetAddressPair(object obj, out IPAddress address, out IPAddress netMask)
+        {
+            address = null;
+            netMask = null;
+            if (obj == null)
+                return false;
+
+            // common case: ValueTuple<IPAddress, IPAddress>
+            if (obj is ValueTuple<IPAddress, IPAddress> vt)
+            {
+                address = vt.Item1;
+                netMask = vt.Item2;
+                return true;
+            }
+
+            var t = obj.GetType();
+            var pAddress = t.GetProperty("Address");
+            var pNet = t.GetProperty("NetMask");
+            if (pAddress != null && pNet != null)
+            {
+                address = pAddress.GetValue(obj) as IPAddress;
+                netMask = pNet.GetValue(obj) as IPAddress;
+                return address != null && netMask != null;
+            }
+
+            var p1 = t.GetProperty("Item1");
+            var p2 = t.GetProperty("Item2");
+            if (p1 != null && p2 != null)
+            {
+                address = p1.GetValue(obj) as IPAddress;
+                netMask = p2.GetValue(obj) as IPAddress;
+                return address != null && netMask != null;
+            }
+
+            return false;
+        }
+
+        private bool StartArtNetListener()
+        {
+            try
+            {
+                StopArtNetListener();
+                ArtNetListner();
+                //ipInputTX.ClearValue(FrameworkElement.StyleProperty);
+                return true;
+            }
+            catch (Exception)
+            {
+                StopArtNetListener();
+                return false;
+            }
+        }
+
+        private void StopArtNetListener()
+        {
+            try
+            {
+                if (m_socket != null)
+                {
+                    try { m_socket.NewPacket -= ArtNet_NewPacket; } catch { }
+                    try { m_socket.Close(); } catch { }
+                    try { m_socket.Dispose(); } catch { }
+                    m_socket = null;
+                }
+
+                if (m_TXsocket != null)
+                {
+                    try { m_TXsocket.Close(); } catch { }
+                    try { m_TXsocket.Dispose(); } catch { }
+                    m_TXsocket = null;
+                }
+            }
+            catch { }
         }
 
         private void Window_Closed(object sender, EventArgs e)
@@ -1247,7 +1811,26 @@ namespace MidiApp
 
             if (m_Thread != null)
                 m_Thread.Interrupt();
-            Application.Current.Shutdown();
+
+            // signal background loops to stop
+            IsAppExiting = true;
+
+            // stop resource loader thread
+            try { m_ResourceLoader_Thread?.Interrupt(); } catch { }
+
+            // stop other background threads
+            try { activity_Thread?.Interrupt(); } catch { }
+            try { FSactivity_Thread?.Interrupt(); } catch { }
+            try { ArtNetactivity_Thread?.Interrupt(); } catch { }
+            try { mqConnection_Thread?.Interrupt(); } catch { }
+
+            // attempt graceful shutdown
+            try { StopNetwork(); } catch { }
+            try { inDevice?.Close(); } catch { }
+            try { outDevice?.Close(); } catch { }
+
+            // Ensure application exits
+            try { Application.Current.Shutdown(); } catch { Environment.Exit(0); }
 
         }
 
@@ -1329,12 +1912,12 @@ namespace MidiApp
                 builder.Data1 = encoderId;
                 builder.Data2 = encoderState[e.Message.Data1] ? 0 : 4;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
                 builder.MidiChannel = 0;
                 builder.Data1 = encoderId;
                 builder.Data2 = encoderState[e.Message.Data1] ? 0 : 64;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
             }
             else if ((e.Message.Command == ChannelCommand.NoteOn) && (e.Message.Data1 >= 16) && (e.Message.Data1 <= 39) && (e.Message.Data2 == 127))
             {
@@ -1352,7 +1935,7 @@ namespace MidiApp
                 builder.Data1 = (e.Message.Data1);
                 builder.Data2 = buttons[e.Message.Data1 - 16] ? 1 : 0;
                 builder.Build();
-                outDevice.Send(builder.Result);
+                outDevice?.Send(builder.Result);
                 // Console.WriteLine("SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
                 //                sender.Send(new OscMessage("/feedback/exec"));
             }
@@ -1372,7 +1955,7 @@ namespace MidiApp
                     builder.Data1 = j + 40;
                     builder.Data2 = buttons[j + 40 - 16] ? 2 : 0;
                     builder.Build();
-                    outDevice.Send(builder.Result);
+                    outDevice?.Send(builder.Result);
                 }
                 //  Console.WriteLine("Send: /exec/" + (e.Message.Data1 - 15).ToString() + buttons[e.Message.Data1-16]);
             }
@@ -1386,7 +1969,7 @@ namespace MidiApp
                     builder.Data1 = j + 40;
                     builder.Data2 = buttons[j + 40 - 16] ? 2 : 0;
                     builder.Build();
-                    outDevice.Send(builder.Result);
+                    outDevice?.Send(builder.Result);
                 }
                 //Console.WriteLine("SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
             }
@@ -1432,7 +2015,7 @@ namespace MidiApp
                 b2.Data1 = 38;
                 b2.Data2 = 2;
                 b2.Build();
-                outDevice.Send(b2.Result);
+                outDevice?.Send(b2.Result);
 
             }
 
@@ -1483,12 +2066,50 @@ namespace MidiApp
 
         private void setupMQListener()
         {
-            int port = 8000;
+            // default ports
+            int txPort = 8000;
+            int rxPort = 9000;
+
+            // read ports from resources.json if present (use simple path: Network.Osc.TXPort / RXPort)
+            try
+            {
+                if (AppResources != null)
+                {
+                    try
+                    {
+                        // support both "osc" and "Osc" keys
+                        dynamic osc = null;
+                        try { osc = AppResources.Network.osc; } catch { }
+                        try { if (osc == null) osc = AppResources.Network.Osc; } catch { }
+
+                        if (osc != null)
+                        {
+                            var txToken = osc.TXPort;
+                            if (txToken != null)
+                            {
+                                int ptx;
+                                if (int.TryParse(txToken.ToString(), out ptx) && ptx > 0)
+                                    txPort = ptx;
+                            }
+
+                            var rxToken = osc.RXPort;
+                            if (rxToken != null)
+                            {
+                                int prx;
+                                if (int.TryParse(rxToken.ToString(), out prx) && prx > 0)
+                                    rxPort = prx;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
             if (receiver != null)
             {
                 receiver.Dispose();
             }
-            receiver = new OscReceiver(9000);
+            receiver = new OscReceiver(rxPort);
             receiver.Connect();
 
             if (m_Thread != null)
@@ -1504,7 +2125,7 @@ namespace MidiApp
                 sender.Dispose();
             }
 
-            sender = new OscSender(MQ_IPAddress, port);
+            sender = new OscSender(MQ_IPAddress, txPort);
             sender.Connect();
 
             sender.Send(new OscMessage("/feedback/pb+exec"));
@@ -1681,13 +2302,14 @@ namespace MidiApp
 
         private void button_reconnectMIDI_Click(object sender, RoutedEventArgs e)
         {
-            inDevice?.Close();
-            inDevice = null;
-            outDevice?.Close();
-            outDevice = null;
-            LookForXTouch();
-            if (inDevice!=null)
-                setupIndevice();
+            RestartMidi();
+            //inDevice?.Close();
+            //inDevice = null;
+            //outDevice?.Close();
+            //outDevice = null;
+            //LookForXTouch();
+            //if (inDevice!=null)
+            //    setupIndevice();
         }
     }
 

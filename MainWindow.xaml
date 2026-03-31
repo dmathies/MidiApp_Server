@@ -7,26 +7,34 @@
         xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
         xmlns:local="clr-namespace:MidiApp"
         mc:Ignorable="d"
-        Title="MacicQ MIDI-link" Loaded="Window_Loaded" Closed="Window_Closed" PreviewLostKeyboardFocus="AdonisWindow_PreviewLostKeyboardFocus" d:DesignWidth="672" Width="680"  Height="551" MinWidth="400">
+        Title="MacicQ MIDI-link" Loaded="Window_Loaded" Closed="Window_Closed" PreviewLostKeyboardFocus="AdonisWindow_PreviewLostKeyboardFocus" Width="734"  Height="551" MinWidth="400">
+    <adonisControls:AdonisWindow.Resources>
+        <!-- Style applied when ArtNet listener failed to start -->
+        <Style x:Key="ErrorArtNetAddress" TargetType="ComboBox">
+            <Setter Property="BorderBrush" Value="Red"/>
+            <Setter Property="ToolTip" Value="Failed to start ArtNet listener for this address" />
+        </Style>
+    </adonisControls:AdonisWindow.Resources>
     <Window.Style>
         <Style TargetType="Window" BasedOn="{StaticResource {x:Type Window}}"/>
     </Window.Style>
     <Grid Margin="0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto" MinHeight="133"/>
+            <RowDefinition Height="274*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1*"/>
-            <ColumnDefinition Width="1*"/>
+            <ColumnDefinition Width="219*"/>
+            <ColumnDefinition Width="158*"/>
         </Grid.ColumnDefinitions>
         <GroupBox x:Name="groupBox_Left" Header="Activity" Margin="5,4,5,0" Grid.Column="0" Grid.Row="1">
             <Grid Margin="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="123*"/>
-                    <ColumnDefinition Width="32*"/>
-                    <ColumnDefinition Width="155*"/>
+                    <ColumnDefinition Width="130*" MinWidth="80"/>
+                    <ColumnDefinition Width="30*" MaxWidth="35" MinWidth="20"/>
+                    <ColumnDefinition Width="239*"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -34,13 +42,16 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="100*"/>
+                    <RowDefinition Height="0*"/>
                 </Grid.RowDefinitions>
                 <Label x:Name="label" Content="MQ IP Address:" VerticalAlignment="Center" Height="16" HorizontalContentAlignment="Stretch"/>
-                <Label x:Name="ipInputMQ" Margin="0,0,26,0" VerticalAlignment="Center" Height="24" Grid.Column="2"/>
-                <Label x:Name="label_Copy" Content="ArtNet Interface:" VerticalAlignment="Center" Height="16" HorizontalContentAlignment="Stretch" Grid.Row="1"/>
-                <Label x:Name="ipInputTX" Margin="0,0,26,0" VerticalAlignment="Center" Height="24" Grid.Column="2" Grid.Row="1"/>
-                <Ellipse x:Name="ConnectionLED" HorizontalAlignment="Left" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Column="2" Margin="135,0,0,0">
+                <TextBlock x:Name="lblMQIp" VerticalAlignment="Center" Height="24" Grid.Column="2" Text="" Margin="5,0,30,0"/>
+                <Label x:Name="label_Copy" Content="ArtNet Interface:" HorizontalContentAlignment="Stretch" Grid.Row="1" VerticalAlignment="Center"/>
+                <!--<Label x:Name="ipInputTX2" Margin="0,0,26,0" VerticalAlignment="Center" Height="24" Grid.Column="2" Grid.Row="1" Content=""/>-->
+                <Border x:Name="borderArtNet" Grid.Column="2" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,1,0,1" Padding="2">
+                    <TextBlock x:Name="lblArtNetIp" Width="140" Text=""/>
+                </Border>
+                <Ellipse x:Name="ConnectionLED" HorizontalAlignment="Right" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Column="2" Margin="0,0,5,0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -49,7 +60,7 @@
                     </Ellipse.Fill>
                 </Ellipse>
                 <Label x:Name="labelActivity" Content="MIDI Activity" VerticalAlignment="Center" Height="16" Grid.Row="3"/>
-                <Ellipse x:Name="ActivityLED" Margin="135,0,0,0" Stroke="Black" HorizontalAlignment="Left" Width="20" Height="20" VerticalAlignment="Center" Grid.Row="3" Grid.Column="2">
+                <Ellipse x:Name="ActivityLED" Stroke="Black" HorizontalAlignment="Right" Width="20" Height="20" VerticalAlignment="Center" Grid.Row="3" Grid.Column="2" Margin="0,0,5,0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -57,7 +68,7 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <Ellipse x:Name="ArtNetActivityLED" HorizontalAlignment="Left" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Row="1" Grid.Column="2" Margin="135,0,0,0">
+                <Ellipse x:Name="ArtNetActivityLED" HorizontalAlignment="Right" Height="20" Stroke="Black" VerticalAlignment="Center" Width="20" Grid.Row="1" Grid.Column="2" Margin="0,0,5,0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF1DFF1D" Offset="0"/>
@@ -65,11 +76,12 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <Button x:Name="button_reconnectMQ" Grid.Column="1" Content="&#xE149;" HorizontalAlignment="Left" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Reconnect MagicQ" Click="button_reconnectMQ_Click"/>
-                <Button x:Name="button_reconnectMIDI" Grid.Column="1" Grid.Row="3" Content="&#xE149;" HorizontalAlignment="Left" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Reconnect Midi" Click="button_reconnectMIDI_Click"/>
+                <Button x:Name="button_reconnectMQ" Grid.Column="1" Content="&#xE149;" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe UI Symbol" ToolTip="Reconnect MagicQ" Click="button_reconnectMQ_Click" Height="24" Width="30"/>
+                <Button x:Name="button_reconnectMIDI" Grid.Column="1" Grid.Row="3" Content="&#xE149;" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe UI Symbol" ToolTip="Reconnect Midi" Click="button_reconnectMIDI_Click" Height="24" Width="30"/>
             </Grid>
         </GroupBox>
-        <GroupBox x:Name="groupBox_Right" Header="Attributes" Margin="0,4,5,41" Grid.Column="1" Grid.Row="1">
+        <Button x:Name="button_settings" Grid.Column="0" Grid.Row="1" Content="&#x2699;" HorizontalAlignment="Right" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Settings" Margin="0,7,7,0" FontSize="22" Padding="4,-2,4,0" Click="button_settings_Click"/>
+        <GroupBox x:Name="groupBox_Right" Header="Attributes" Margin="426,4,5,41" Grid.Row="1" Grid.ColumnSpan="2">
             <Grid Margin="0">
                 <Label x:Name="labelActivity_Copy1" Content="Attribute:" Margin="0,6,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Width="80"/>
                 <TextBox x:Name="attrName" Height="24" Margin="95,2,0,0" TextWrapping="Wrap" Text="Attribute" VerticalAlignment="Top"/>
@@ -103,10 +115,10 @@
                 </DataGrid.Columns>
             </DataGrid>
         </GroupBox>
-        <Image x:Name="Title_jpg" Margin="10,0,0,0" Source="TitleDk.png" VerticalAlignment="Top" Grid.ColumnSpan="2" HorizontalAlignment="Left" Width="622" Height="97"/>
+        <Image x:Name="Title_jpg" Margin="10,0,0,0" Source="TitleDk.png" VerticalAlignment="Center" Grid.ColumnSpan="2" HorizontalAlignment="Left" Width="622" Height="97"/>
 
         <!--<Button x:Name="button" Content="Show 3D Tracker" Margin="0,0,5,5" Click="stopButton_Click" HorizontalAlignment="Right" Width="195" Height="31" VerticalAlignment="Bottom" Grid.Column="1" Grid.Row="1"/>-->
-        <CheckBox x:Name="alwaysOnTop" Content="Stay on top" Grid.Column="1" HorizontalAlignment="Left" Margin="0,0,0,10" Width="136" Unchecked="alwaysOnTop_Unchecked" Checked="alwaysOnTop_Checked" Height="16" VerticalAlignment="Bottom" Grid.Row="1"/>
+        <CheckBox x:Name="alwaysOnTop" Content="Stay on top" HorizontalAlignment="Left" Margin="426,0,0,10" Width="136" Unchecked="alwaysOnTop_Unchecked" Checked="alwaysOnTop_Checked" Height="16" VerticalAlignment="Bottom" Grid.Row="1" Grid.ColumnSpan="2"/>
         <Grid Margin="0,0,5,5" HorizontalAlignment="Right" Width="195" Height="31" VerticalAlignment="Bottom" Grid.Column="1" Grid.Row="1">
             <Button x:Name="Client0" Grid.Column="0" Width="31" HorizontalAlignment="Left" Background="#FF4D3333" Content="1" FontSize="16"/>
             <Button x:Name="Client1" Grid.Column="1" Width="31" HorizontalAlignment="Left" Margin="36,0,0,0" Background="#FF334D33" Content="2" FontSize="16"/>
@@ -114,5 +126,8 @@
             <Button x:Name="Client3" Grid.Column="3" Width="31" HorizontalAlignment="Left" Margin="109,0,0,0" Background="#FF4D334D" Content="4" FontSize="16"/>
             <Button x:Name="Client4" Width="31" HorizontalAlignment="Left" Margin="145,0,0,0" Background="#FF4D4D33" Content="5" FontSize="16"/>
         </Grid>
+        <Label x:Name="lastlogmessage" Content="Log Message" Margin="5,0,34,5" Grid.Row="3" Grid.ColumnSpan="2" FontWeight="Normal" VerticalContentAlignment="Center"/>
+        <Button x:Name="button_showlog" Grid.Column="1" Grid.Row="3  " Content="&#x1F5CE;" HorizontalAlignment="Right" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Show Log Window" Margin="0,0,5,5" FontSize="22" Padding="4,-2,4,0" Click="button_showlog_Click"/>
+
     </Grid>
 </adonisControls:AdonisWindow>

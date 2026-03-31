@@ -1,0 +1,53 @@
+<UserControl x:Class="MidiApp.Ipv4TextBox"
+             x:Name="Root"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             MinWidth="170">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBox x:Name="Part1"
+                     Width="35"
+                     MaxLength="3"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     PreviewTextInput="Part_PreviewTextInput"
+                     PreviewKeyDown="Part_PreviewKeyDown"
+                     TextChanged="Part_TextChanged"
+                     DataObject.Pasting="Part_Pasting"/>
+
+            <TextBlock Text="." VerticalAlignment="Center" Margin="4,0"/>
+
+            <TextBox x:Name="Part2"
+                     Width="35"
+                     MaxLength="3"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     PreviewTextInput="Part_PreviewTextInput"
+                     PreviewKeyDown="Part_PreviewKeyDown"
+                     TextChanged="Part_TextChanged"
+                     DataObject.Pasting="Part_Pasting"/>
+
+            <TextBlock Text="." VerticalAlignment="Center" Margin="4,0"/>
+
+            <TextBox x:Name="Part3"
+                     Width="35"
+                     MaxLength="3"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     PreviewTextInput="Part_PreviewTextInput"
+                     PreviewKeyDown="Part_PreviewKeyDown"
+                     TextChanged="Part_TextChanged"
+                     DataObject.Pasting="Part_Pasting"/>
+
+            <TextBlock Text="." VerticalAlignment="Center" Margin="4,0"/>
+
+            <TextBox x:Name="Part4"
+                     Width="35"
+                     MaxLength="3"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     PreviewTextInput="Part_PreviewTextInput"
+                     PreviewKeyDown="Part_PreviewKeyDown"
+                     TextChanged="Part_TextChanged"
+                     DataObject.Pasting="Part_Pasting"/>
+        </StackPanel>
+</UserControl>
