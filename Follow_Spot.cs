@@ -63,13 +63,21 @@ namespace MidiApp
 
         public void setFixtureType (string type)
         {
+            // create a FixtureType from the named definition (falls back to a default if not found)
             Fixture_Type = new FixtureType(type);
             fixtureTypeName = type;
         }
 
         public static string[] GetAvailableFixtureTypes()
         {
-            return new[] { "Pointe", "MegaPointe", "Perseo-S", "K10", "Alpha", "Mythos", "Mythos2" };
+            try
+            {
+                return MainWindow.GetAvailableFixtureTypes();
+            }
+            catch
+            {
+                return new[] { "Pointe", "MegaPointe", "Perseo-S", "K10", "Alpha", "Mythos", "Mythos2" };
+            }
         }
 
         // Create the OnPropertyChanged method to raise the event
@@ -87,94 +95,84 @@ namespace MidiApp
         private double m_TiltRange;
         private bool m_PanInvert;
         private bool m_TiltInvert;
-        private int m_PanDMX_BASE;
-        private int m_TiltDMX_BASE;
-        private int m_ZoomDMX_BASE;
-        private double m_Zoom0;
-        private double m_Zoom255;
+        private int m_PanDmxBaseChannel;
+        private int m_TiltDmxBaseChannel;
+        private int m_ZoomDmxChannel;
+        private int m_IrisDmxChannel;
+        private double m_ZoomMin;
+        private double m_ZoomMax;
+        private double m_irisMin;
+        private double m_irisMax;
         private double m_PanOffset;
 
+        public FixtureType(FixtureTypeDefinition def)
+        {
+            if (def == null)
+                throw new ArgumentNullException(nameof(def));
 
+            m_PanRange = def.PanRange;
+            m_TiltRange = def.TiltRange;
+            m_PanInvert = def.PanInvert;
+            m_TiltInvert = def.TiltInvert;
+            m_PanDmxBaseChannel = def.PanDMXBase;
+            m_TiltDmxBaseChannel = def.TiltDMXBase;
+            m_ZoomDmxChannel = def.ZoomDMXBase;
+            m_IrisDmxChannel = def.IrisDMXBase;
+            m_ZoomMin = def.ZoomMin;
+            m_ZoomMax = def.ZoomMax;
+            m_irisMin = def.IrisMin;
+            m_irisMax = def.IrisMax;
+            m_PanOffset = def.PanOffset;
+        }
+
+        // compatibility constructor: lookup definition by name and construct
         public FixtureType(String type)
         {
-            switch (type){
-                case "Pointe":
-                case "MegaPointe":
-                    m_PanRange = 540.0;
-                    m_TiltRange = 265.0;
-                    m_PanInvert = false;
-                    m_TiltInvert = false;
-                    m_PanDMX_BASE = 1;
-                    m_TiltDMX_BASE = 3;
-                    m_ZoomDMX_BASE = 30;
-                    m_Zoom0 = 42.0; 
-                    m_Zoom255 = 3.0;
-                    m_PanOffset = 0;
-                    break;
-
-                case "Perseo-S":
-                    m_PanRange = 540.0;
-                    m_TiltRange = 270.0;
-                    m_PanInvert = false;
-                    m_TiltInvert = false;
-                    m_PanDMX_BASE = 1;
-                    m_TiltDMX_BASE = 3;
-                    m_ZoomDMX_BASE = 11;
-                    m_Zoom0 = 7.0;
-                    m_Zoom255 = 58.0;
-                    m_PanOffset = 90.0;
-                    break;
-
-                case "K10":
-                    m_PanRange = 540.0;
-                    m_TiltRange = 210.0;
-                    m_PanInvert = true;
-                    m_TiltInvert = false;
-                    m_PanDMX_BASE = 14;
-                    m_TiltDMX_BASE = 16;
-                    m_ZoomDMX_BASE = 20;
-                    m_Zoom0 = 60.0;
-                    m_Zoom255 = 4.0;
-                    m_PanOffset = 90.0;
-                    break;
-
-                case "Alpha":
-                    m_PanRange = 540.0;
-                    m_TiltRange = 240.0;
-                    m_PanInvert = true;
-                    m_TiltInvert = false;
-                    m_PanDMX_BASE = 26;
-                    m_TiltDMX_BASE = 28;
-                    m_ZoomDMX_BASE = 22;
-                    m_Zoom0 = 55.0;
-                    m_Zoom255 = 7.6;
-                    m_PanOffset = 0;
-                    break;
-
-                case "Mythos":
-                case "Mythos2":
-                    m_PanRange = 540.0;
-                    m_TiltRange = 244.0;
-                    m_PanInvert = true;
-                    m_TiltInvert = false;
-                    m_PanDMX_BASE = 23;
-                    m_TiltDMX_BASE = 25;
-                    m_ZoomDMX_BASE = 19;
-                    m_Zoom0 = 47.3;
-                    m_Zoom255 = 6.5;
-                    m_PanOffset = 0;
-                    break;
-                default:
-                    throw new ArgumentException("Unknow fixture type: " + type);
+            FixtureTypeDefinition def = MainWindow.GetFixtureDefinitionOrDefault(type);
+            if (def == null)
+            {
+                // fallback to sensible defaults for Pointe
+                def = new FixtureTypeDefinition
+                {
+                    Name = "Pointe",
+                    PanRange = 540.0,
+                    TiltRange = 265.0,
+                    PanInvert = false,
+                    TiltInvert = false,
+                    PanDMXBase = 1,
+                    TiltDMXBase = 3,
+                    ZoomDMXBase = 30,
+                    IrisDMXBase = 0,
+                    ZoomMin = 42.0,
+                    ZoomMax = 3.0,
+                    IrisMin = 0.0,
+                    IrisMax = 0.0,
+                    PanOffset = 0
+                };
             }
+
+            m_PanRange = def.PanRange;
+            m_TiltRange = def.TiltRange;
+            m_PanInvert = def.PanInvert;
+            m_TiltInvert = def.TiltInvert;
+            m_PanDmxBaseChannel = def.PanDMXBase;
+            m_TiltDmxBaseChannel = def.TiltDMXBase;
+            m_ZoomDmxChannel = def.ZoomDMXBase;
+            m_IrisDmxChannel = def.IrisDMXBase;
+            m_ZoomMin = def.ZoomMin;
+            m_ZoomMax = def.ZoomMax;
+            m_irisMin = def.IrisMin;
+            m_irisMax = def.IrisMax;
+            m_PanOffset = def.PanOffset;
         }
 
         public double PanRange { get => m_PanRange; }
         public double TiltRange { get => m_TiltRange; }
         public bool PanInvert { get => m_PanInvert; }
         public bool TiltInvert { get => m_TiltInvert; }
-        public int PanDMX_BASE { get => m_PanDMX_BASE; }
-        public int TiltDMX_BASE { get => m_TiltDMX_BASE; }
-        public int ZoomDMX_BASE { get => m_ZoomDMX_BASE; }
+        public int PanDMX_BASE { get => m_PanDmxBaseChannel; }
+        public int TiltDMX_BASE { get => m_TiltDmxBaseChannel; }
+        public int ZoomDMX_BASE { get => m_ZoomDmxChannel; }
+        public int IrisDMX_BASE { get => m_IrisDmxChannel; }
     }
 }

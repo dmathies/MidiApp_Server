@@ -7,7 +7,8 @@
         xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
         xmlns:local="clr-namespace:MidiApp"
         mc:Ignorable="d"
-        Title="MacicQ MIDI-link" Loaded="Window_Loaded" Closed="Window_Closed" PreviewLostKeyboardFocus="AdonisWindow_PreviewLostKeyboardFocus" Width="734"  Height="551" MinWidth="400">
+        Title="MagicQ MIDI-link" Loaded="Window_Loaded" Closed="Window_Closed" PreviewLostKeyboardFocus="AdonisWindow_PreviewLostKeyboardFocus" Width="734"  Height="551" MinWidth="400" 
+        Background="{DynamicResource {x:Static adonisUi:Brushes.Layer0BackgroundBrush}}">
     <adonisControls:AdonisWindow.Resources>
         <!-- Style applied when ArtNet listener failed to start -->
         <Style x:Key="ErrorArtNetAddress" TargetType="ComboBox">
@@ -87,8 +88,10 @@
                 <TextBox x:Name="attrName" Height="24" Margin="95,2,0,0" TextWrapping="Wrap" Text="Attribute" VerticalAlignment="Top"/>
             </Grid>
         </GroupBox>
+        
         <GroupBox x:Name="groupBox_Spots" Header="Follow Spots" Margin="5,8,5,5" Grid.Column="0" Grid.Row="2" Grid.ColumnSpan="2">
-            <DataGrid x:Name="FollwSpot_dataGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserReorderColumns="False" ColumnWidth="*" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" MouseDoubleClick="FollwSpot_dataGrid_MouseDoubleClick">
+            
+            <DataGrid x:Name="FollowSpot_dataGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserReorderColumns="False" ColumnWidth="*" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" MouseDoubleClick="FollwSpot_dataGrid_MouseDoubleClick">
                 <DataGrid.Columns>
                     <DataGridTextColumn Binding="{Binding Head, Mode = OneWay}" ClipboardContentBinding="{x:Null}" Header="Head"/>
                     <DataGridTextColumn Binding="{Binding DMX_Base, Mode = OneWay }" ClipboardContentBinding="{x:Null}" Header="DMX Base"/>
@@ -128,6 +131,9 @@
         </Grid>
         <Label x:Name="lastlogmessage" Content="Log Message" Margin="5,0,34,5" Grid.Row="3" Grid.ColumnSpan="2" FontWeight="Normal" VerticalContentAlignment="Center"/>
         <Button x:Name="button_showlog" Grid.Column="1" Grid.Row="3  " Content="&#x1F5CE;" HorizontalAlignment="Right" VerticalAlignment="Top" FontFamily="Segoe UI Symbol" ToolTip="Show Log Window" Margin="0,0,5,5" FontSize="22" Padding="4,-2,4,0" Click="button_showlog_Click"/>
-
+        <StackPanel Grid.Column="1" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,13,12,0">
+            <Button x:Name="btnAddFSpotType" Content="&#x1F4A1;&#x1F6E0;" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,5,0" Click="btnAddFSpotType_Click" ToolTip="New Follow Spot Type"/>
+            <Button x:Name="btnAddFSpot" Content="&#x1F4A1;&#x2795;" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,0,0" Click="btnAddFSpot_Click" ToolTip="Add Follow Spot"/>
+        </StackPanel>
     </Grid>
 </adonisControls:AdonisWindow>

@@ -20,7 +20,8 @@ namespace MidiApp
         {
             Spot = s;
             txtHead.Text = s.Head.ToString();
-            txtDMXBase.Text = s.Universe + "-" + s.Address;
+            txtUniverse.Text = (s.Universe).ToString();
+            txtAddress.Text = s.Address.ToString();
             txtXOffset.Text = s.Location.X.ToString();
             txtPanOffset.Text = s.PanOffset.ToString();
             cmbFixture.SelectedItem = s.FixtureTypeName;
@@ -53,10 +54,15 @@ namespace MidiApp
                 return;
             }
 
-            var d = (txtDMXBase.Text ?? "").Split('-');
-            if (d.Length != 2 || !int.TryParse(d[0], out int u) || !int.TryParse(d[1], out int a) || u < 0 || a < 0 || a > 511)
+            if (!int.TryParse(txtUniverse.Text, out int u) || u < 1)
             {
-                MessageBox.Show("Invalid DMX base. Use 'universe-address' with address 0..511.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Invalid universe. Must be >= 1.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!int.TryParse(txtAddress.Text, out int a) || a < 1 || a > 512)
+            {
+                MessageBox.Show("Invalid address. Must be 1..512.", "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 

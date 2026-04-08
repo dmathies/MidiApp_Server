@@ -1,0 +1,75 @@
+<adonisControls:AdonisWindow x:Class="MidiApp.FixtureTypeManager"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:adonisControls="clr-namespace:AdonisUI.Controls;assembly=AdonisUI"
+        xmlns:adonisExtensions="clr-namespace:AdonisUI.Extensions;assembly=AdonisUI"
+        xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"                             
+        Title="Fixture Types" Height="400" Width="700" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource {x:Static adonisUi:Brushes.Layer0BackgroundBrush}}">
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ListBox x:Name="lstTypes" Grid.Column="0" DisplayMemberPath="Name" SelectedIndex="0" Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}" />
+
+        <Grid Grid.Column="1" Margin="8,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition/>
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Name -->
+            <Label Grid.Column="0" VerticalAlignment="Center" Height="16" FontWeight="Normal">Name:</Label>
+            <TextBox x:Name="txtName" VerticalAlignment="Center" Grid.ColumnSpan="3" Height="24" Grid.Column="1" Margin="4,2,0,2" />
+
+            <!-- Pan / Tilt Ranges -->
+            <Label Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=txtPanRange}" FontWeight="Normal">Pan Range:</Label>
+            <TextBox x:Name="txtPanRange" Grid.Row="1" VerticalAlignment="Center" Grid.ColumnSpan="1" Margin="4,2,0,2" Height="24" Grid.Column="1" />
+            <Label Grid.Row="1" Grid.Column="3" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=txtTiltRange}" FontWeight="Normal" HorizontalAlignment="Left">Tilt Range:</Label>
+            <TextBox x:Name="txtTiltRange" Grid.Row="1" Grid.Column="4" VerticalAlignment="Center" Height="24" Margin="0,2,0,2" />
+
+            <!-- DMX Bases -->
+            <Label Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=txtPanBase}" FontWeight="Normal">Pan DMX Base:</Label>
+            <TextBox x:Name="txtPanBase" Grid.Row="2" VerticalAlignment="Center" Grid.ColumnSpan="1" Margin="4,2,0,2" Height="24" Grid.Column="1"  />
+            <Label Grid.Row="2" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,0,0" Height="16" Target="{Binding ElementName=txtTiltBase}" FontWeight="Normal" HorizontalAlignment="Left">Tilt DMX Base:</Label>
+            <TextBox x:Name="txtTiltBase" Grid.Row="2" Grid.Column="4" VerticalAlignment="Center" Height="24" Margin="0,2,0,2" />
+
+            <!-- Inverts -->
+            <Label Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=chkPanInvert}" FontWeight="Normal" HorizontalAlignment="Left">Pan Invert:</Label>
+            <CheckBox x:Name="chkPanInvert" Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Height="16" Margin="0,0,0,2" />
+            <Label Grid.Row="3" Grid.Column="3" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=chkTiltInvert}" FontWeight="Normal">Tilt Invert:</Label>
+            <CheckBox x:Name="chkTiltInvert" Grid.Row="3" Grid.Column="4" VerticalAlignment="Center" Height="16" Margin="4,0,0,2" />
+
+            <!-- Zoom -->
+            <Label Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=txtZoomBase}" FontWeight="Normal">Zoom DMX Base:</Label>
+            <TextBox x:Name="txtZoomBase" Grid.Row="4" VerticalAlignment="Center" Margin="4,2,0,2" Height="24" Grid.Column="1" />
+            <Label Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" Height="16" Target="{Binding ElementName=txtZoomMin}" FontWeight="Normal">Zoom Min:</Label>
+            <TextBox x:Name="txtZoomMin" Grid.Row="5" VerticalAlignment="Center" Margin="4,2,0,2" Height="24" Grid.Column="1"  />
+            <Label Grid.Row="5" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,91,0" Height="16" Target="{Binding ElementName=txtZoomMax}" FontWeight="Normal">Zoom Max:</Label>
+            <TextBox x:Name="txtZoomMax" Grid.Row="5" Grid.Column="4" VerticalAlignment="Center" Height="24" Margin="0,2,0,2" />
+            <!-- Buttons -->
+            <StackPanel Grid.Row="6" Grid.ColumnSpan="6" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Right" Grid.Column="0">
+                <Button x:Name="btnNew" Content="New" Width="80" Margin="0,0,8,0" Click="btnNew_Click" />
+                <Button x:Name="btnDelete" Content="Delete" Width="80" Margin="0,0,8,0" Click="btnDelete_Click" />
+                <Button x:Name="btnSave" Content="Save" Width="80" Margin="0,0,8,0" Click="btnSave_Click" IsDefault="True" />
+                <Button x:Name="btnCancel" Content="Cancel" Width="80" Click="btnCancel_Click" IsCancel="True" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</adonisControls:AdonisWindow>

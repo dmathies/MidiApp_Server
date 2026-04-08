@@ -99,6 +99,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
+    <Compile Include="FixtureTypeDefinition.cs" />
+    <Compile Include="FixtureTypeManager.xaml.cs">
+      <DependentUpon>FixtureTypeManager.xaml</DependentUpon>
+    </Compile>
     <Compile Include="FollowSpotEditor.xaml.cs">
       <DependentUpon>FollowSpotEditor.xaml</DependentUpon>
     </Compile>
@@ -112,6 +116,9 @@
     <Compile Include="SettingsWindow.xaml.cs">
       <DependentUpon>SettingsWindow.xaml</DependentUpon>
     </Compile>
+    <Page Include="FixtureTypeManager.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="FollowSpotEditor.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>

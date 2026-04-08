@@ -16,7 +16,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <GroupBox Header="MagicQ / OSC" Margin="0,0,0,8">
-            <Grid Margin="0,0,0,4">
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition/>
                     <RowDefinition/>
@@ -28,13 +28,13 @@
                     <ColumnDefinition/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="MagicQ IP:" VerticalAlignment="Center" Grid.Column="0" Margin="0,0,5,0"/>
-                <local:Ipv4TextBox x:Name="ipv4MagicQ" Address="" Grid.Column="1" Margin="0,0,0,4"/>
+                <local:Ipv4TextBox x:Name="ipv4MagicQ" Address="" Grid.Column="1" Margin="0,2,0,2"/>
                 <TextBlock Text="OSC RX Port:" VerticalAlignment="Center" Grid.Column="0" Grid.Row="1" Margin="0,0,5,0"/>
-                <TextBox x:Name="txtOscRxPort"  Grid.Column="1" Grid.Row="1" HorizontalAlignment="Left" Width="80" Margin="0,0,0,4"/>
+                <TextBox x:Name="txtOscRxPort"  Grid.Column="1" Grid.Row="1" HorizontalAlignment="Left" Width="80" Margin="0,2,0,2"/>
                 <TextBlock Text="OSC TX Port:" VerticalAlignment="Center"  Grid.Column="0" Grid.Row="2" Margin="0,0,5,0"/>
-                <TextBox x:Name="txtOscTxPort"  Grid.Column="1" Grid.Row="2" HorizontalAlignment="Left" Width="80"/>
+                <TextBox x:Name="txtOscTxPort"  Grid.Column="1" Grid.Row="2" HorizontalAlignment="Left" Width="80" Margin="0,2,0,2"/>
                 <TextBlock Text="MIDI Device:" VerticalAlignment="Center" Grid.Column="0" Grid.Row="3" Margin="0,0,5,0"/>
-                <TextBox x:Name="txtMidiDevice" Grid.Column="1" Grid.Row="3" HorizontalAlignment="Left" Width="200" Margin="0,0,0,4" />
+                <TextBox x:Name="txtMidiDevice" Grid.Column="1" Grid.Row="3" HorizontalAlignment="Left" Width="200" Margin="0,2,0,0" />
             </Grid>
         </GroupBox>
         <GroupBox Header="ArtNet" Margin="0,0,0,8" Grid.Row="1" Grid.RowSpan="1" >
@@ -56,9 +56,9 @@
                 <Label Content="Same TX IP:" Grid.Row="1" FontWeight="Normal" VerticalAlignment="Center" VerticalContentAlignment="Center" Padding="0,0,0,4" HorizontalContentAlignment="Left" Target="{Binding ElementName=chkSameTx}" HorizontalAlignment="Left" Width="NaN" Margin="0,2,4,2"/>
                 <CheckBox x:Name="chkSameTx" Checked="chkSameTx_Checked" Unchecked="chkSameTx_Unchecked" Grid.IsSharedSizeScope="True" Grid.Row="1" Grid.Column="1" VerticalContentAlignment="Center" Padding="4,0,0,1" HorizontalAlignment="Left" />
                 <Label Content="TX IP:" VerticalAlignment="Center" Grid.Row="2" FontWeight="Normal" VerticalContentAlignment="Center" Padding="0,0,0,1" HorizontalContentAlignment="Left" HorizontalAlignment="Left" Margin="0,2,4,2"/>
-                <local:Ipv4TextBox x:Name="ipv4ArtNetTx" Width="160" Address="" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Left" Margin="0,2,0,2" />
+                <local:Ipv4TextBox x:Name="ipv4ArtNetTx" Address="" Grid.Row="2" Grid.Column="1" Margin="0,2,0,2" />
                 <Label Content="Mask:" VerticalAlignment="Center" Grid.Row="3" FontWeight="Normal" VerticalContentAlignment="Center" Padding="0,0,0,1" HorizontalContentAlignment="Left" HorizontalAlignment="Left" Margin="0,2,4,2"/>
-                <local:Ipv4TextBox x:Name="ipv4ArtNetTxMask" Width="160" Address="" Grid.Row="3" Grid.Column="6" HorizontalAlignment="Left" Margin="0,2,0,2" />
+                <local:Ipv4TextBox x:Name="ipv4ArtNetTxMask" Address="" Grid.Row="3" Grid.Column="6" Margin="0,2,0,2" />
                 <Label Content="Broadcast:" VerticalAlignment="Center" Grid.Row="4" FontWeight="Normal" VerticalContentAlignment="Center" Padding="0,0,0,1" HorizontalContentAlignment="Left" Target="{Binding ElementName=chkBroadcast}" HorizontalAlignment="Left" Margin="0,2,4,2"/>
                 <CheckBox x:Name="chkBroadcast" Grid.Row="4" HorizontalAlignment="Left" FlowDirection="LeftToRight" VerticalContentAlignment="Center" Padding="4,0,0,1" HorizontalContentAlignment="Left" Grid.Column="1"/>
                 <Label Content="Universe:" Margin="1,0,4,0" VerticalAlignment="Center" Grid.Row="5" FontWeight="Normal" HorizontalAlignment="Left" VerticalContentAlignment="Center" Padding="0,0,0,1" HorizontalContentAlignment="Left"/>
@@ -80,8 +80,8 @@
             </Grid>
         </GroupBox>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Grid.Row="3" VerticalAlignment="Center">
-            <Button x:Name="btnOk" Content="OK" Width="80" Margin="0,0,8,0" Click="btnOk_Click"/>
-            <Button x:Name="btnCancel" Content="Cancel" Width="80" Click="btnCancel_Click"/>
+            <Button x:Name="btnOk" Content="OK" Width="80" Margin="0,0,8,0" Click="btnOk_Click" IsDefault="True"/>
+            <Button x:Name="btnCancel" Content="Cancel" Width="80" Click="btnCancel_Click" IsCancel="True"/>
         </StackPanel>
     </Grid>
 </adonisControls:AdonisWindow>

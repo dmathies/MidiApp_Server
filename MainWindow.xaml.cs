@@ -40,6 +40,26 @@ namespace MidiApp
             public override string ToString() => Display;
         }
 
+        private void btnAddFSpotType_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var dlg = new FixtureTypeManager();
+                dlg.Owner = this;
+                if (dlg.ShowDialog() == true)
+                {
+                    // reload catalog (already saved by dialog)
+                    LoadFixtureTypesFromResources();
+                    // refresh UI where fixture type names may be shown
+                    FollowSpot_dataGrid.Items.Refresh();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to open Fixture Type Manager");
+            }
+        }
+
         private void PersistSpotsToResources()
         {
             try
@@ -60,6 +80,8 @@ namespace MidiApp
                 }
                 AppResources.Lights = lights;
                 saveAppResource();
+                // Notify connected clients that configuration changed
+                try { NotifyClientsConfigure(); } catch { }
             }
             catch (Exception ex)
             {
@@ -67,11 +89,53 @@ namespace MidiApp
             }
         }
 
+        public void NotifyClientsConfigure()
+        {
+            try
+            {
+                // serialize current resources
+                String resource = Newtonsoft.Json.JsonConvert.SerializeObject(getAppResource());
+                int length = Encoding.Default.GetByteCount(resource);
+                byte[] body = Encoding.Default.GetBytes(resource);
+
+                for (int i = 0; i < clientHandlers.Length; i++)
+                {
+                    ClientHandler ch = clientHandlers[i];
+                    if (ch == null) continue;
+
+                    try
+                    {
+                        Socket client = ch.getClient();
+                        if (client == null || !client.Connected) continue;
+
+                        byte[] op_buffer = new byte[length + 4];
+                        op_buffer[0] = (byte)MessageType.ConfigureClient; // 1
+                        op_buffer[1] = (byte)(length / 256);
+                        op_buffer[2] = (byte)(length & 0xFF);
+                        op_buffer[3] = (byte)(i); // client slot id (0-based)
+
+                        Array.Copy(body, 0, op_buffer, 4, length);
+
+                        client.Send(op_buffer, length + 4, SocketFlags.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        try { ch.shutdown(); } catch { }
+                        Log(ex, $"Failed to send ConfigureClient to client {i}, shutting down connection");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to notify clients of configuration change");
+            }
+        }
+
         private void FollwSpot_dataGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             try
             {
-                if (FollwSpot_dataGrid.SelectedItem is Follow_Spot spot)
+                if (FollowSpot_dataGrid.SelectedItem is Follow_Spot spot)
                 {
                     var dlg = new FollowSpotEditor();
                     dlg.Owner = this;
@@ -85,7 +149,7 @@ namespace MidiApp
                         }
                         // persist m_spots to resources
                         PersistSpotsToResources();
-                        FollwSpot_dataGrid.Items.Refresh();
+                        FollowSpot_dataGrid.Items.Refresh();
                     }
                 }
             }
@@ -160,6 +224,20 @@ namespace MidiApp
                 receiver = null;
                 try { sender?.Dispose(); } catch { }
                 sender = null;
+                // signal listener thread to stop and wait briefly
+                try
+                {
+                    if (oscCancellationTokenSource != null)
+                    {
+                        try { oscCancellationTokenSource.Cancel(); } catch { }
+                    }
+
+                    if (OSC_ListenerThread != null && OSC_ListenerThread.IsAlive)
+                    {
+                        try { OSC_ListenerThread.Join(500); } catch { }
+                    }
+                }
+                catch { }
 
                 // stop TCP listener
                 try
@@ -215,11 +293,19 @@ namespace MidiApp
                         //    try { OSC_ListenerThread.Abort(); } catch { }
                         //    OSC_ListenerThread = null;
                         //}
-                        if ((OSC_ListenerThread == null) || (OSC_ListenerThread.ThreadState !=System.Threading.ThreadState.Running  ))
+                        // Start the OSC listen loop if it's not already running.
+                        // Avoid calling Thread.Abort() because that causes ThreadAbortException
+                        // while the receiver is blocked in Receive(). Create the thread only
+                        // when there is no alive thread.
+                        if (OSC_ListenerThread == null || !OSC_ListenerThread.IsAlive)
                         {
-                            OSC_ListenerThread?.Abort();
+                            // create a cancellation source for the listener thread
+                            try { oscCancellationTokenSource?.Dispose(); } catch { }
+                            oscCancellationTokenSource = new CancellationTokenSource();
+
                             OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop));
                             OSC_ListenerThread.IsBackground = true;
+                            OSC_ListenerThread.Name = "OSC Listener Loop";
                             OSC_ListenerThread.Start();
                         }
                     }
@@ -585,12 +671,16 @@ namespace MidiApp
         public OutputDevice outDevice = null;
 
         public Thread OSC_ListenerThread = null;
+        private CancellationTokenSource oscCancellationTokenSource = null;
         public Thread activity_Thread = null;
         public Thread FSactivity_Thread = null;
         public Thread ArtNetactivity_Thread = null;
         public ArtNetSocket m_socket = null;
         public ArtNetSocket m_TXsocket = null;
         public static List<Follow_Spot> m_spots = new List<Follow_Spot>();
+
+        // Runtime fixture catalog loaded from resources.json
+        public static Dictionary<string, FixtureTypeDefinition> FixtureCatalog = new Dictionary<string, FixtureTypeDefinition>(StringComparer.OrdinalIgnoreCase);
 
         public Thread mqConnection_Thread = null;
 
@@ -660,6 +750,8 @@ namespace MidiApp
             // load MIDI-specific settings from resources
             LoadMidiSettingsFromResources();
             LoadLoggingSettingsFromResources();
+            // load fixture definitions from resources (so Follow_Spot can construct FixtureType)
+            LoadFixtureTypesFromResources();
             m_ResourceLoader_Thread = new Thread(new ThreadStart(resourceLoaderLoop));
             m_ResourceLoader_Thread.IsBackground = true;
             m_ResourceLoader_Thread.Start();
@@ -674,6 +766,8 @@ namespace MidiApp
                 ARTNET_TXUseBroadcast = (bool)AppResources.Network.ArtNet.Broadcast;
                 ARTNET_TXUniverse = (int)AppResources.Network.ArtNet.Universe;
             }
+
+
             catch (Exception e)
             {
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -726,6 +820,79 @@ namespace MidiApp
 
                 return null;
             }
+        }
+
+        public void LoadFixtureTypesFromResources()
+        {
+            try
+            {
+                FixtureCatalog.Clear();
+                if (AppResources != null && AppResources.FixtureTypes != null)
+                {
+                    foreach (var token in AppResources.FixtureTypes)
+                    {
+                        try
+                        {
+                            var def = Newtonsoft.Json.JsonConvert.DeserializeObject<FixtureTypeDefinition>(token.ToString());
+                            if (!string.IsNullOrEmpty(def?.Name))
+                                FixtureCatalog[def.Name] = def;
+                        }
+                        catch { }
+                    }
+                }
+                // ensure at least one default exists
+                if (FixtureCatalog.Count == 0)
+                {
+                    var p = new FixtureTypeDefinition
+                    {
+                        Name = "Pointe",
+                        PanRange = 540.0,
+                        TiltRange = 265.0,
+                        PanInvert = false,
+                        TiltInvert = false,
+                        PanDMXBase = 1,
+                        TiltDMXBase = 3,
+                        ZoomDMXBase = 30,
+                        IrisDMXBase = 0,
+                        ZoomMin = 42.0,
+                        ZoomMax = 3.0,
+                        IrisMin = 0.0,
+                        IrisMax = 0.0,
+                        PanOffset = 0
+                    };
+                    FixtureCatalog[p.Name] = p;
+                    PersistFixtureTypesToResources();
+                }
+            }
+            catch { }
+        }
+
+        public void PersistFixtureTypesToResources()
+        {
+            try
+            {
+                var arr = new Newtonsoft.Json.Linq.JArray();
+                foreach (var def in FixtureCatalog.Values)
+                {
+                    arr.Add(Newtonsoft.Json.Linq.JObject.FromObject(def));
+                }
+                if (AppResources == null) AppResources = new Newtonsoft.Json.Linq.JObject();
+                AppResources.FixtureTypes = arr;
+                saveAppResource();
+            }
+            catch { }
+        }
+
+        public static FixtureTypeDefinition GetFixtureDefinitionOrDefault(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return FixtureCatalog.Values.FirstOrDefault();
+            if (FixtureCatalog.TryGetValue(name, out var def)) return def;
+            return FixtureCatalog.Values.FirstOrDefault();
+        }
+
+        public static string[] GetAvailableFixtureTypes()
+        {
+            return FixtureCatalog.Keys.ToArray();
         }
         public void resourceLoaderLoop()
         {
@@ -799,7 +966,7 @@ namespace MidiApp
 
         Brush GreenFill = null;
         Brush RedFill = null;
-        Brush WhiteFill = null;
+        Brush OffFill = null;
 
         Stopwatch activityTimer = Stopwatch.StartNew();
 
@@ -819,7 +986,7 @@ namespace MidiApp
                             {
                                 if (inDevice != null)
                                 {
-                                    ActivityLED.Fill = WhiteFill;
+                                    ActivityLED.Fill = OffFill;
                                 }
                                 else
                                 {
@@ -1022,7 +1189,7 @@ namespace MidiApp
                         {
                             if (ArtNetactivityTimer.ElapsedMilliseconds > 200)
                             {
-                                ArtNetActivityLED.Fill = WhiteFill;
+                                ArtNetActivityLED.Fill = OffFill;
                             }
                         }, null);
                     }
@@ -1062,7 +1229,7 @@ namespace MidiApp
                         {
                             if (connectionTimer.ElapsedMilliseconds > 1000)
                             {
-                                ConnectionLED.Fill = WhiteFill;
+                                ConnectionLED.Fill = OffFill;
                             }
                         }, null);
                     }
@@ -1091,7 +1258,10 @@ namespace MidiApp
         {
             bool justRecieved = false;
 
-            while (receiver != null)
+            // Capture token so we can observe cancellation requests
+            var token = oscCancellationTokenSource?.Token ?? CancellationToken.None;
+
+            while ((receiver != null) && !token.IsCancellationRequested)
             {
                 try
                 {
@@ -1102,13 +1272,23 @@ namespace MidiApp
                         OscPacket pkt = null;
                         try
                         {
+                            // Use a short timeout receive if token cancellation is supported by the library
+                            // otherwise rely on receiver.Dispose() to unblock Receive()
                             pkt = receiver.Receive();
-                        } catch (Exception re)
+                        }
+                        catch (OperationCanceledException)
                         {
+                            // cancellation requested, exit loop
+                            break;
+                        }
+                        catch (Exception re)
+                        {
+                            // If cancellation requested, exit quietly
+                            if (token.IsCancellationRequested)
+                                break;
+
                             Log(re, "OSC Handler: Exception Thrown");
-                            //receiver = null;
-                            //Dispatcher.BeginInvoke(new Action(() => { ConnectionLED.Fill = RedFill; }));
-                            //return;
+                            // continue so we keep listening
                             continue;
                         }
                         justRecieved = true;
@@ -1497,7 +1677,7 @@ namespace MidiApp
             {
                 GreenFill = new RadialGradientBrush(Color.FromRgb(0x1D, 0xFF, 0x1D), Color.FromRgb(0x00, 0xB9, 0x00));
                 RedFill = new RadialGradientBrush(Color.FromRgb(0xFF, 0x1D, 0x1D), Color.FromRgb(0xE0, 0x00, 0x00));
-                WhiteFill = new RadialGradientBrush(Color.FromRgb(0x60, 0x80, 0x60), Color.FromRgb(0x20, 0x60, 0x20));
+                OffFill = new RadialGradientBrush(Color.FromRgb(0x60, 0x80, 0x60), Color.FromRgb(0x20, 0x60, 0x20));
 
                 // start MIDI devices
                 StartMidi();
@@ -1524,7 +1704,7 @@ namespace MidiApp
 
                     m_spots.Add(spot);
                 }
-                FollwSpot_dataGrid.ItemsSource = m_spots;
+                FollowSpot_dataGrid.ItemsSource = m_spots;
 
 
                 // initialize network using unified code path
@@ -1678,7 +1858,7 @@ namespace MidiApp
                     {
                         foreach (Follow_Spot spot in m_spots)
                         {
-                            if (dmx.Universe == spot.Universe)
+                            if (dmx.Universe == spot.Universe -1)
                             {
                                 double pan = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE - 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE -1)]) / 65535.0 * spot.FixtureType.PanRange - (spot.FixtureType.PanRange / 2), 3);
                                 double tilt = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE- 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE - 1)]) / 65535.0 * (spot.FixtureType.TiltRange) - (spot.FixtureType.TiltRange / 2), 3);
@@ -2071,9 +2251,9 @@ namespace MidiApp
             {
                 encoderState[e.Message.Data1] = !encoderState[e.Message.Data1];
                 ChannelMessageBuilder builder = new ChannelMessageBuilder();
-                builder.Command = ChannelCommand.Controller;
                 int encoderId = e.Message.Data1 + 10;
 
+                builder.Command = ChannelCommand.Controller;
                 builder.MidiChannel = 1;
                 builder.Data1 = encoderId;
                 builder.Data2 = encoderState[e.Message.Data1] ? 0 : 4;
@@ -2467,6 +2647,67 @@ namespace MidiApp
         {
             RestartMidi();
         }
+
+        private void btnAddFSpot_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // Create new spot with sensible defaults
+                Follow_Spot spot = new Follow_Spot();
+                spot.MouseControlID = -1;
+
+                // assign next available head id
+                int nextHead = 1;
+                if (m_spots.Count > 0)
+                    nextHead = m_spots.Max(s => s.Head) + 1;
+                spot.Head = nextHead;
+
+                spot.Universe = 0;
+                spot.Address = 1;
+                spot.Bar = 0;
+                spot.setFixtureType("Pointe");
+
+                // set a default location; try to use AppResources bar height if available
+                double z = 0.1;
+                try { z = (double)AppResources.Bar0Height + 0.1; } catch { }
+                spot.Location = new Point3D(0.0, 0.0, z);
+
+                m_spots.Add(spot);
+
+                // persist and refresh UI
+                PersistSpotsToResources();
+                FollowSpot_dataGrid.Items.Refresh();
+                FollowSpot_dataGrid.SelectedItem = spot;
+                FollowSpot_dataGrid.ScrollIntoView(spot);
+
+                // update outgoing DMX so the new spot has initial values
+                updateDMX();
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "Failed to add follow spot");
+            }
+        }
+
+        //    private void btnAddFSpotType_Click(object sender, RoutedEventArgs e)
+        //    {
+        //        try
+        //        {
+        //            var dlg = new FixtureTypeManager();
+        //            dlg.Owner = this;
+        //            if (dlg.ShowDialog() == true)
+        //            {
+        //                // reload catalog
+        //                LoadFixtureTypesFromResources();
+        //                FollowSpot_dataGrid.Items.Refresh();
+        //            }
+        //        }
+        //        catch (Exception ex)
+        //        {
+        //            Log(ex, "Failed to open Fixture Type Manager");
+        //        }
+
+        //    }
     }
 
 
