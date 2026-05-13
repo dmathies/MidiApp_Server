@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
+using MidiApp.Common;
 
 namespace MidiApp
 {
@@ -10,7 +11,7 @@ namespace MidiApp
     /// </summary>
     public partial class FixtureTypeManager : AdonisUI.Controls.AdonisWindow
     {
-        public ObservableCollection<FixtureTypeDefinition> Types { get; set; } = new ObservableCollection<FixtureTypeDefinition>();
+        public ObservableCollection<MidiApp.Common.FixtureTypeDefinition> Types { get; set; } = new ObservableCollection<MidiApp.Common.FixtureTypeDefinition>();
 
         public FixtureTypeManager()
         {
@@ -30,9 +31,9 @@ namespace MidiApp
                 lstTypes.SelectedIndex = 0;
         }
 
-        private FixtureTypeDefinition Clone(FixtureTypeDefinition src)
+        private MidiApp.Common.FixtureTypeDefinition Clone(MidiApp.Common.FixtureTypeDefinition src)
         {
-            return new FixtureTypeDefinition
+            return new MidiApp.Common.FixtureTypeDefinition
             {
                 Name = src.Name,
                 PanRange = src.PanRange,
@@ -74,14 +75,13 @@ namespace MidiApp
             if (sel == null) return;
 
             sel.Name = txtName.Text;
-            double panR; double tiltR; int panB; int tiltB; int zoomB; double zmin; double zmax;
-            double.TryParse(txtPanRange.Text, out panR);
-            double.TryParse(txtTiltRange.Text, out tiltR);
-            int.TryParse(txtPanBase.Text, out panB);
-            int.TryParse(txtTiltBase.Text, out tiltB);
-            int.TryParse(txtZoomBase.Text, out zoomB);
-            double.TryParse(txtZoomMin.Text, out zmin);
-            double.TryParse(txtZoomMax.Text, out zmax);
+            double.TryParse(txtPanRange.Text, out double panR);
+            double.TryParse(txtTiltRange.Text, out double tiltR);
+            int.TryParse(txtPanBase.Text, out int panB);
+            int.TryParse(txtTiltBase.Text, out int tiltB);
+            int.TryParse(txtZoomBase.Text, out int zoomB);
+            double.TryParse(txtZoomMin.Text, out double zmin);
+            double.TryParse(txtZoomMax.Text, out double zmax);
             sel.PanRange = panR;
             sel.TiltRange = tiltR;
             sel.PanDMXBase = panB;

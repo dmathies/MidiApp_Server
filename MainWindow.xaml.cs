@@ -1,6 +1,7 @@
 ﻿using Haukcode.ArtNet.Packets;
 using Haukcode.ArtNet.Sockets;
 using Haukcode.Sockets;
+using MidiApp.Common;
 using Rug.Osc;
 using Sanford.Multimedia;
 using Sanford.Multimedia.Midi;
@@ -44,8 +45,10 @@ namespace MidiApp
         {
             try
             {
-                var dlg = new FixtureTypeManager();
-                dlg.Owner = this;
+                var dlg = new FixtureTypeManager
+                {
+                    Owner = this
+                };
                 if (dlg.ShowDialog() == true)
                 {
                     // reload catalog (already saved by dialog)
@@ -137,8 +140,10 @@ namespace MidiApp
             {
                 if (FollowSpot_dataGrid.SelectedItem is Follow_Spot spot)
                 {
-                    var dlg = new FollowSpotEditor();
-                    dlg.Owner = this;
+                    var dlg = new FollowSpotEditor
+                    {
+                        Owner = this
+                    };
                     dlg.LoadFromSpot(spot);
                     var res = dlg.ShowDialog();
                     if (res == true)
@@ -212,6 +217,89 @@ namespace MidiApp
         {
             StopNetwork();
             StartNetwork();
+        }
+
+        /// <summary>
+        /// Create/refresh OSC sender/receiver based on AppResources settings.
+        /// Safe to call multiple times; will dispose existing endpoints and handle port-in-use.
+        /// </summary>
+        private void setupMQListener()
+        {
+            try
+            {
+                // dispose existing
+                try { receiver?.Close(); } catch { }
+                receiver = null;
+                try { sender?.Close(); } catch { }
+                sender = null;
+
+                // determine ports
+                int rxPort = 0, txPort = 0;
+                try { rxPort = (int)AppResources.Network.osc.RXPort; } catch { rxPort = 8000; }
+                try { txPort = (int)AppResources.Network.osc.TXPort; } catch { txPort = 8000; }
+
+                // Ensure MQ_IPAddress is set
+                try { if (MQ_IPAddress == null) MQ_IPAddress = IPAddress.Parse((string)AppResources.Network.MAgicQIP); } catch { }
+
+                // if RX port already in use on this machine, log and skip receiver creation
+                try
+                {
+                    var active = IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners();
+                    if (active.Any(ep => ep.Port == rxPort))
+                    {
+                        Log($"OSC RX port {rxPort} already in use; not starting OSC receiver.");
+                    }
+                    else
+                    {
+                        try
+                        {
+                            receiver = new OscReceiver(rxPort);
+                            receiver.Connect();
+                            Log($"OSC receiver started on port {rxPort}");
+                        }
+                        catch (Exception ex)
+                        {
+                            try { receiver?.Close(); } catch { }
+                            receiver = null;
+                            Log(ex, $"Failed to start OSC receiver on port {rxPort}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log(ex, "Failed while checking UDP listeners for OSC");
+                }
+
+                // create sender if we have a target IP
+                try
+                {
+                    if (MQ_IPAddress != null && txPort > 0)
+                    {
+                            try
+                            {
+                                sender = new OscSender(MQ_IPAddress, txPort);
+                                sender.Connect();
+                                Log($"OSC sender connected to {MQ_IPAddress}:{txPort}");
+                                sender.Send(new OscMessage("/feedback/pb+exec"));
+                                sender.WaitForAllMessagesToComplete();
+                        }
+                        catch (Exception ex)
+                        {
+                            try { sender?.Close(); } catch { }
+                            sender = null;
+                            Log(ex, $"Failed to connect OSC sender to {MQ_IPAddress}:{txPort}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log(ex, "Failed while creating OSC sender");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "setupMQListener: unexpected error");
+            }
         }
 
         public bool StopNetwork()
@@ -303,9 +391,11 @@ namespace MidiApp
                             try { oscCancellationTokenSource?.Dispose(); } catch { }
                             oscCancellationTokenSource = new CancellationTokenSource();
 
-                            OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop));
-                            OSC_ListenerThread.IsBackground = true;
-                            OSC_ListenerThread.Name = "OSC Listener Loop";
+                            OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop))
+                            {
+                                IsBackground = true,
+                                Name = "OSC Listener Loop"
+                            };
                             OSC_ListenerThread.Start();
                         }
                     }
@@ -417,13 +507,10 @@ namespace MidiApp
                 Log(ex, "Failed to start MIDI devices");
             }
 
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
                     ActivityLED.Fill = RedFill;
                 }, null);
-            }
             return false;
         }
 
@@ -460,10 +547,7 @@ namespace MidiApp
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     try { lastlogmessage.Content = string.Empty; } catch { }
-                    if (_logWindow != null)
-                    {
-                        _logWindow.SetTextSafe(string.Empty);
-                    }
+                    _logWindow?.SetTextSafe(string.Empty);
                 }));
             }
             catch { }
@@ -511,10 +595,7 @@ namespace MidiApp
                 catch { }
 
                 // append to log window if open
-                if (_logWindow != null)
-                {
-                    _logWindow.AppendLineSafe(formatted);
-                }
+                _logWindow?.AppendLineSafe(formatted);
             }
             catch { }
         }
@@ -538,10 +619,7 @@ namespace MidiApp
                 }
                 catch { }
 
-                if (_logWindow != null)
-                {
-                    _logWindow.AppendLineSafe(formattedHeader + "\r\n" + details);
-                }
+                _logWindow?.AppendLineSafe(formattedHeader + "\r\n" + details);
             }
             catch { }
         }
@@ -552,8 +630,10 @@ namespace MidiApp
             {
                 if (_logWindow == null)
                 {
-                    _logWindow = new LogWindow();
-                    _logWindow.Owner = this;
+                    _logWindow = new LogWindow
+                    {
+                        Owner = this
+                    };
                     _logWindow.Closed += (s, ev) => { _logWindow = null; };
                     _logWindow.Show();
                     // flush any buffered logs into the new window
@@ -577,8 +657,10 @@ namespace MidiApp
             try
             {
                 // show modal settings window but don't block background threads
-                var settings = new SettingsWindow();
-                settings.Owner = this;
+                var settings = new SettingsWindow
+                {
+                    Owner = this
+                };
 
                 var result = settings.ShowDialog();
                 if (result == true)
@@ -653,15 +735,6 @@ namespace MidiApp
 
 
 
-        double TILT_RANGE = 270.0;
-        bool TILT_INVERT = false;
-
-        double PAN_RANGE = 540.0;
-        bool PAN_INVERT = true;
-
-        int PAN_DMX_OFFSET = 22;
-        int TILT_DMX_OFFSET = 24;
-
         public OscSender sender;
         public OscReceiver receiver;
 
@@ -680,7 +753,7 @@ namespace MidiApp
         public static List<Follow_Spot> m_spots = new List<Follow_Spot>();
 
         // Runtime fixture catalog loaded from resources.json
-        public static Dictionary<string, FixtureTypeDefinition> FixtureCatalog = new Dictionary<string, FixtureTypeDefinition>(StringComparer.OrdinalIgnoreCase);
+        public static Dictionary<string, MidiApp.Common.FixtureTypeDefinition> FixtureCatalog = new Dictionary<string, MidiApp.Common.FixtureTypeDefinition>(StringComparer.OrdinalIgnoreCase);
 
         public Thread mqConnection_Thread = null;
 
@@ -752,8 +825,10 @@ namespace MidiApp
             LoadLoggingSettingsFromResources();
             // load fixture definitions from resources (so Follow_Spot can construct FixtureType)
             LoadFixtureTypesFromResources();
-            m_ResourceLoader_Thread = new Thread(new ThreadStart(resourceLoaderLoop));
-            m_ResourceLoader_Thread.IsBackground = true;
+            m_ResourceLoader_Thread = new Thread(new ThreadStart(resourceLoaderLoop))
+            {
+                IsBackground = true
+            };
             m_ResourceLoader_Thread.Start();
 
             try
@@ -798,7 +873,11 @@ namespace MidiApp
             // write formatted JSON for readability
             var formatted = Newtonsoft.Json.JsonConvert.SerializeObject(AppResources, Newtonsoft.Json.Formatting.Indented);
             System.IO.File.WriteAllText(resourceFileName, formatted);
+            // notify connected clients that resources changed so they can refresh
+            try { NotifyClientsConfigure(); } catch { }
         }
+
+
 
         public dynamic getAppResource()
         {
@@ -833,7 +912,7 @@ namespace MidiApp
                     {
                         try
                         {
-                            var def = Newtonsoft.Json.JsonConvert.DeserializeObject<FixtureTypeDefinition>(token.ToString());
+                            var def = Newtonsoft.Json.JsonConvert.DeserializeObject<MidiApp.Common.FixtureTypeDefinition>(token.ToString());
                             if (!string.IsNullOrEmpty(def?.Name))
                                 FixtureCatalog[def.Name] = def;
                         }
@@ -843,7 +922,7 @@ namespace MidiApp
                 // ensure at least one default exists
                 if (FixtureCatalog.Count == 0)
                 {
-                    var p = new FixtureTypeDefinition
+                var p = new MidiApp.Common.FixtureTypeDefinition
                     {
                         Name = "Pointe",
                         PanRange = 540.0,
@@ -883,7 +962,7 @@ namespace MidiApp
             catch { }
         }
 
-        public static FixtureTypeDefinition GetFixtureDefinitionOrDefault(string name)
+        public static MidiApp.Common.FixtureTypeDefinition GetFixtureDefinitionOrDefault(string name)
         {
             if (string.IsNullOrEmpty(name)) return FixtureCatalog.Values.FirstOrDefault();
             if (FixtureCatalog.TryGetValue(name, out var def)) return def;
@@ -978,9 +1057,7 @@ namespace MidiApp
                 try
                 {
                     Thread.Sleep(100);
-                    if (context != null)
-                    {
-                        context.Post(delegate (object dummy)
+                    context?.Post(delegate (object dummy)
                         {
                             if (activityTimer.ElapsedMilliseconds > 200)
                             {
@@ -994,7 +1071,6 @@ namespace MidiApp
                                 }
                             }
                         }, null);
-                    }
                 }
                 catch (ThreadInterruptedException)
                 {
@@ -1007,13 +1083,10 @@ namespace MidiApp
         public void activity(int type)
         {
             activityTimer.Restart();
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
                     ActivityLED.Fill = GreenFill;
                 }, null);
-            }
         }
 
 
@@ -1080,11 +1153,13 @@ namespace MidiApp
                         break;
                 }
             }
-            Color rgb = new Color();
-            rgb.A = 0xff;
-            rgb.R = Convert.ToByte(r * 255.0f);
-            rgb.G = Convert.ToByte(g * 255.0f);
-            rgb.B = Convert.ToByte(b * 255.0f);
+            Color rgb = new Color
+            {
+                A = 0xff,
+                R = Convert.ToByte(r * 255.0f),
+                G = Convert.ToByte(g * 255.0f),
+                B = Convert.ToByte(b * 255.0f)
+            };
             return rgb;
         }
 
@@ -1106,9 +1181,7 @@ namespace MidiApp
             clientButtons[3] = Client3;
             clientButtons[4] = Client4;
 
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
 
                     for (int i = 0; i < clientHues.Length; i++)
@@ -1123,16 +1196,13 @@ namespace MidiApp
 
                     }
                 }, null);
-            }
 
             while (true)
             {
                 try
                 {
                     Thread.Sleep(100);
-                    if (context != null)
-                    {
-                        context.Post(delegate (object dummy)
+                    context?.Post(delegate (object dummy)
                         {
                             if (FSactivityTimer.ElapsedMilliseconds > 200)
                             {
@@ -1149,7 +1219,6 @@ namespace MidiApp
                                 }
                             }
                         }, null);
-                    }
                 }
                 catch (ThreadInterruptedException)
                 {
@@ -1162,14 +1231,11 @@ namespace MidiApp
         public void FSactivity(int clientID)
         {
             FSactivityTimer.Restart();
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
                     if (clientID>=0)
                         clientButtons[clientID].Background = clientColours[clientID][2];
                 }, null);
-            }
         }
 
 
@@ -1183,16 +1249,13 @@ namespace MidiApp
                 try
                 {
                     Thread.Sleep(100);
-                    if (context != null)
-                    {
-                        context.Post(delegate (object dummy)
+                    context?.Post(delegate (object dummy)
                         {
                             if (ArtNetactivityTimer.ElapsedMilliseconds > 200)
                             {
                                 ArtNetActivityLED.Fill = OffFill;
                             }
                         }, null);
-                    }
                 }
                 catch (ThreadInterruptedException)
                 {
@@ -1205,13 +1268,10 @@ namespace MidiApp
         public void ArtNetactivity(int type)
         {
             ArtNetactivityTimer.Restart();
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
                     ArtNetActivityLED.Fill = GreenFill;
                 }, null);
-            }
         }
 
         Stopwatch connectionTimer = Stopwatch.StartNew();
@@ -1245,13 +1305,10 @@ namespace MidiApp
         public void activityMQ(int type)
         {
             connectionTimer.Restart();
-            if (context != null)
-            {
-                context.Post(delegate (object dummy)
+            context?.Post(delegate (object dummy)
                 {
                     ConnectionLED.Fill = GreenFill;
                 }, null);
-            }
         }
 
         void ListenLoop()
@@ -1319,11 +1376,12 @@ namespace MidiApp
                             {
                                 buttons[buttonId] = value;
 
-                                ChannelMessageBuilder builder = new ChannelMessageBuilder();
-
-                                builder.Command = ChannelCommand.NoteOn;
-                                builder.Data1 = (execNum + 16);
-                                builder.Data2 = buttons[buttonId] ? 1 : 0;
+                                ChannelMessageBuilder builder = new ChannelMessageBuilder
+                                {
+                                    Command = ChannelCommand.NoteOn,
+                                    Data1 = (execNum + 16),
+                                    Data2 = buttons[buttonId] ? 1 : 0
+                                };
                                 builder.Build();
                                 outDevice?.Send(builder.Result);
                                 LogDebug("SetButton: " + (buttonId).ToString() + " " + buttons[buttonId]);
@@ -1347,9 +1405,11 @@ namespace MidiApp
                                 {
                                     faders[playback] = value;
 
-                                    ChannelMessageBuilder builder = new ChannelMessageBuilder();
-                                    builder.Command = ChannelCommand.Controller;
-                                    builder.MidiChannel = 0;
+                                    ChannelMessageBuilder builder = new ChannelMessageBuilder
+                                    {
+                                        Command = ChannelCommand.Controller,
+                                        MidiChannel = 0
+                                    };
                                     if (playback >= 10)
                                     {
                                         //for (var j = 0; j < 9; j++)
@@ -1380,7 +1440,8 @@ namespace MidiApp
                             }
 
                         }
-                        // fspot/start/<mouse1 spots list>$message+<mouse2 spots list>$message@<viewID>
+                        // fspot/start/<FS1 spots list>:message+<FS22 spots list>$message@<viewID>
+                        // fspot/start/202:Charlie%20SL%20Shelf
                         else if (parts[1].Equals("fspot"))
                         {
                             if (parts.Length >= 2)
@@ -1417,7 +1478,7 @@ namespace MidiApp
                                         {
                                             string spots = s;
                                             string message = "";
-                                            int message_Pos = spots.IndexOf("!");
+                                            int message_Pos = spots.IndexOf(":");
                                             if (message_Pos != -1)
                                             {
                                                 message = spots.Substring(message_Pos + 1);
@@ -1439,7 +1500,6 @@ namespace MidiApp
                                                 {
                                                     if (spot.Head == headId)
                                                     {
-                                                        spot.MouseControlID = mouse;
                                                         spot.MouseControlID = mouse;
                                                     }
                                                 }
@@ -1506,7 +1566,6 @@ namespace MidiApp
                                 {
 
                                     string ids = msg.ToString();
-                                    int viewID = -1;
                                     ids = ids.Replace("\"", "");
 
                                     if (!ids.EndsWith("/"))
@@ -1578,11 +1637,12 @@ namespace MidiApp
 
         public void SendClientMessage(int clientID, String message, String spots, int timeout)
         {
-            clientMesage msg = new clientMesage();
-
-            msg.clientID = clientID;
-            msg.message = WebUtility.UrlDecode(message);
-            msg.spots = new int[spots.Split(',').Length];
+            clientMesage msg = new clientMesage
+            {
+                clientID = clientID,
+                message = WebUtility.UrlDecode(message),
+                spots = new int[spots.Split(',').Length]
+            };
             msg.zooms = new int[msg.spots.Length];
             msg.HeightOffsets = new double[msg.spots.Length];
             msg.timeout = timeout;
@@ -1684,11 +1744,13 @@ namespace MidiApp
 
                 foreach (dynamic v in AppResources.Lights)
                 {
-                    Follow_Spot spot = new Follow_Spot();
-                    spot.Head = v.Head;
-                    spot.Universe = v.Universe;
-                    spot.Address = v.Address;
-                    spot.MouseControlID = -1;
+                    Follow_Spot spot = new Follow_Spot
+                    {
+                        Head = v.Head,
+                        Universe = v.Universe,
+                        Address = v.Address,
+                        MouseControlID = -1
+                    };
                     spot.setFixtureType((string)(v.Fixture.Value));
 
                     Point3D p;
@@ -1713,41 +1775,50 @@ namespace MidiApp
 
                 if (FSactivity_Thread == null)
                 {
-                    FSactivity_Thread = new Thread(new ThreadStart(FSActivityMonitor));
-                    FSactivity_Thread.IsBackground = true;
-                    FSactivity_Thread.Name = "Follow Spot Activity Monitor";
+                    FSactivity_Thread = new Thread(new ThreadStart(FSActivityMonitor))
+                    {
+                        IsBackground = true,
+                        Name = "Follow Spot Activity Monitor"
+                    };
                     FSactivity_Thread.Start();
                 }
 
                 if (activity_Thread == null)
                 {
-                    activity_Thread = new Thread(new ThreadStart(MidiActivityMonitor));
-                    activity_Thread.IsBackground = true;
-                    activity_Thread.Name = "Midi Activity Monitor";
+                    activity_Thread = new Thread(new ThreadStart(MidiActivityMonitor))
+                    {
+                        IsBackground = true,
+                        Name = "Midi Activity Monitor"
+                    };
                     activity_Thread.Start();
                 }
 
                 if (ArtNetactivity_Thread == null)
                 {
-                    ArtNetactivity_Thread = new Thread(new ThreadStart(ArtNetActivityMonitor));
-                    ArtNetactivity_Thread.IsBackground = true;
-                    ArtNetactivity_Thread.Name = "ArtNet Activity Monitor";
+                    ArtNetactivity_Thread = new Thread(new ThreadStart(ArtNetActivityMonitor))
+                    {
+                        IsBackground = true,
+                        Name = "ArtNet Activity Monitor"
+                    };
                     ArtNetactivity_Thread.Start();
                 }
 
                 if (mqConnection_Thread == null)
                 {
-                    mqConnection_Thread = new Thread(new ThreadStart(mqConnection_Monitor));
-                    mqConnection_Thread.IsBackground = true;
-                    mqConnection_Thread.Name = "MagicQ Activity Monitor";
+                    mqConnection_Thread = new Thread(new ThreadStart(mqConnection_Monitor))
+                    {
+                        IsBackground = true,
+                        Name = "MagicQ Activity Monitor"
+                    };
                     mqConnection_Thread.Start();
                 }
 
-                ChannelMessageBuilder builder = new ChannelMessageBuilder();
-
-                builder.Command = ChannelCommand.Controller;
-                builder.Data1 = 127;
-                builder.Data2 = 0;
+                ChannelMessageBuilder builder = new ChannelMessageBuilder
+                {
+                    Command = ChannelCommand.Controller,
+                    Data1 = 127,
+                    Data2 = 0
+                };
                 builder.Build();
                 outDevice?.Send(builder.Result);
 
@@ -1860,17 +1931,30 @@ namespace MidiApp
                         {
                             if (dmx.Universe == spot.Universe -1)
                             {
-                                double pan = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE - 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.PanDMX_BASE -1)]) / 65535.0 * spot.FixtureType.PanRange - (spot.FixtureType.PanRange / 2), 3);
-                                double tilt = Math.Round(((dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE- 2)] * 256) + dmx.DmxData[spot.Address + (spot.FixtureType.TiltDMX_BASE - 1)]) / 65535.0 * (spot.FixtureType.TiltRange) - (spot.FixtureType.TiltRange / 2), 3);
+                                try
+                                {
+                                    var def = GetFixtureDefinitionOrDefault(spot.FixtureTypeName) ?? new MidiApp.Common.FixtureTypeDefinition { PanRange = 540.0, TiltRange = 270.0, PanDMXBase = 1, TiltDMXBase = 3 };
+                                    int panMsb = spot.Address + (def.PanDMXBase - 2);
+                                    int panLsb = spot.Address + (def.PanDMXBase - 1);
+                                    int tiltMsb = spot.Address + (def.TiltDMXBase - 2);
+                                    int tiltLsb = spot.Address + (def.TiltDMXBase - 1);
 
-                                if (spot.FixtureType.PanInvert)
-                                    pan = -pan;
+                                    int panVal = 0, tiltVal = 0;
+                                    if (panMsb >= 0 && panLsb >= 0 && panMsb < dmx.DmxData.Length && panLsb < dmx.DmxData.Length)
+                                        panVal = (dmx.DmxData[panMsb] * 256) + dmx.DmxData[panLsb];
+                                    if (tiltMsb >= 0 && tiltLsb >= 0 && tiltMsb < dmx.DmxData.Length && tiltLsb < dmx.DmxData.Length)
+                                        tiltVal = (dmx.DmxData[tiltMsb] * 256) + dmx.DmxData[tiltLsb];
 
-                                if (spot.FixtureType.TiltInvert)
-                                    tilt = -tilt;
+                                    double pan = Math.Round((panVal / 65535.0) * def.PanRange - (def.PanRange / 2.0), 3);
+                                    double tilt = Math.Round((tiltVal / 65535.0) * def.TiltRange - (def.TiltRange / 2.0), 3);
 
-                                spot.Pan = pan;
-                                spot.Tilt = tilt;
+                                    if (def.PanInvert) pan = -pan;
+                                    if (def.TiltInvert) tilt = -tilt;
+
+                                    spot.Pan = pan;
+                                    spot.Tilt = tilt;
+                                }
+                                catch { }
                             }
                         }
 
@@ -2138,25 +2222,13 @@ namespace MidiApp
 
         private void Window_Closed(object sender, EventArgs e)
         {
-            if (inDevice != null)
-            {
-                inDevice.Close();
-            }
+            inDevice?.Close();
 
-            if (outDevice != null)
-            {
-                outDevice.Close();
-            }
+            outDevice?.Close();
+            receiver?.Close();
+            receiver = null;
 
-
-            if (receiver != null)
-            {
-                receiver.Close();
-                receiver = null;
-            }
-
-            if (OSC_ListenerThread != null)
-                OSC_ListenerThread.Interrupt();
+            OSC_ListenerThread?.Interrupt();
 
             // signal background loops to stop
             IsAppExiting = true;
@@ -2275,11 +2347,12 @@ namespace MidiApp
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 >= 16) && (e.Message.Data1 <= 39) && (e.Message.Data2 == 0))
             {
-                ChannelMessageBuilder builder = new ChannelMessageBuilder();
-
-                builder.Command = ChannelCommand.NoteOn;
-                builder.Data1 = (e.Message.Data1);
-                builder.Data2 = buttons[e.Message.Data1 - 16] ? 1 : 0;
+                ChannelMessageBuilder builder = new ChannelMessageBuilder
+                {
+                    Command = ChannelCommand.NoteOn,
+                    Data1 = (e.Message.Data1),
+                    Data2 = buttons[e.Message.Data1 - 16] ? 1 : 0
+                };
                 builder.Build();
                 outDevice?.Send(builder.Result);
                 LogDebug("OSC SetButton: " + e.Message.Data1.ToString() + " " + buttons[e.Message.Data1]);
@@ -2306,9 +2379,10 @@ namespace MidiApp
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 >= 40) && (e.Message.Data1 <= 48) && (e.Message.Data2 == 0))
             {
-                ChannelMessageBuilder builder = new ChannelMessageBuilder();
-
-                builder.Command = ChannelCommand.NoteOn;
+                ChannelMessageBuilder builder = new ChannelMessageBuilder
+                {
+                    Command = ChannelCommand.NoteOn
+                };
                 for (int j = 0; j < 9; j++)
                 {
                     builder.Data1 = j + 40;
@@ -2349,13 +2423,14 @@ namespace MidiApp
             }
             else if ((e.Message.Command == ChannelCommand.NoteOff) && (e.Message.Data1 == 54))
             {
-                ChannelMessageBuilder b2 = new ChannelMessageBuilder();
+                ChannelMessageBuilder b2 = new ChannelMessageBuilder
+                {
+                    Command = ChannelCommand.NoteOn,
+                    MidiChannel = 1,
 
-                b2.Command = ChannelCommand.NoteOn;
-                b2.MidiChannel = 1;
-
-                b2.Data1 = 38;
-                b2.Data2 = 2;
+                    Data1 = 38,
+                    Data2 = 2
+                };
                 b2.Build();
                 outDevice?.Send(b2.Result);
             }
@@ -2405,74 +2480,7 @@ namespace MidiApp
             }
         }
 
-        private void setupMQListener()
-        {
-            // default ports
-            int txPort = 8000;
-            int rxPort = 9000;
 
-            // read ports from resources.json if present (use simple path: Network.Osc.TXPort / RXPort)
-            try
-            {
-                if (AppResources != null)
-                {
-                    try
-                    {
-                        // support both "osc" and "Osc" keys
-                        dynamic osc = null;
-                        try { osc = AppResources.Network.osc; } catch { }
-                        try { if (osc == null) osc = AppResources.Network.Osc; } catch { }
-
-                        if (osc != null)
-                        {
-                            var txToken = osc.TXPort;
-                            if (txToken != null)
-                            {
-                                int ptx;
-                                if (int.TryParse(txToken.ToString(), out ptx) && ptx > 0)
-                                    txPort = ptx;
-                            }
-
-                            var rxToken = osc.RXPort;
-                            if (rxToken != null)
-                            {
-                                int prx;
-                                if (int.TryParse(rxToken.ToString(), out prx) && prx > 0)
-                                    rxPort = prx;
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-            if (receiver != null)
-            {
-                receiver.Dispose();
-            }
-            receiver = new OscReceiver(rxPort);
-            receiver.Connect();
-            OscPacket osc_message;
-            receiver.TryReceive(out osc_message);
-
-            if (OSC_ListenerThread == null)
-            {
-                OSC_ListenerThread = new Thread(new ThreadStart(ListenLoop));
-                OSC_ListenerThread.IsBackground = true;
-                OSC_ListenerThread.Name = "OSC Listener Loop";
-                OSC_ListenerThread.Start();
-            }
-
-            if (sender != null)
-            {
-                sender.Dispose();
-            }
-
-            sender = new OscSender(MQ_IPAddress, txPort);
-            sender.Connect();
-
-            sender.Send(new OscMessage("/feedback/pb+exec"));
-        }
 
         private void AdonisWindow_PreviewLostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
         {
@@ -2552,23 +2560,24 @@ namespace MidiApp
                 {
                     if (universe == spot.Universe)
                     {
-                        double pan = spot.Pan;
-                        double tilt = spot.Tilt;
+                        try
+                        {
+                            var def = GetFixtureDefinitionOrDefault(spot.FixtureTypeName) ?? new MidiApp.Common.FixtureTypeDefinition { PanRange = 540.0, TiltRange = 270.0, PanDMXBase = 1, TiltDMXBase = 3, ZoomDMXBase = 30 };
+                            double pan = spot.Pan;
+                            double tilt = spot.Tilt;
+                            if (def.PanInvert) pan = -pan;
+                            if (def.TiltInvert) tilt = -tilt;
 
-                        if (spot.FixtureType.PanInvert)
-                            pan = -pan;
+                            int PanDMX = (int)Math.Round((((pan + (def.PanRange / 2)) / def.PanRange) * 65535.0), 0);
+                            int TiltDMX = (int)Math.Round((((tilt + (def.TiltRange / 2)) / def.TiltRange) * 65535.0), 0);
 
-                        if (spot.FixtureType.TiltInvert)
-                            tilt = -tilt;
-
-                        int PanDMX = (int)Math.Round((((pan + (spot.FixtureType.PanRange / 2)) / spot.FixtureType.PanRange) * 65535.0), 0);
-                        int TiltDMX = (int)Math.Round((((tilt + (spot.FixtureType.TiltRange / 2)) / spot.FixtureType.TiltRange) * 65535.0), 0);
-
-                        packet[spot.Address + (spot.FixtureType.PanDMX_BASE - 2)] = (byte)(PanDMX / 256);
-                        packet[spot.Address + (spot.FixtureType.PanDMX_BASE - 1)] = (byte)(PanDMX % 256);
-                        packet[spot.Address + (spot.FixtureType.TiltDMX_BASE - 2)] = (byte)(TiltDMX / 256);
-                        packet[spot.Address + (spot.FixtureType.TiltDMX_BASE - 1)] = (byte)(TiltDMX % 256);
-                        packet[spot.Address + (spot.FixtureType.ZoomDMX_BASE - 2)] = (byte)(spot.Zoom);
+                            packet[spot.Address + (def.PanDMXBase - 2)] = (byte)(PanDMX / 256);
+                            packet[spot.Address + (def.PanDMXBase - 1)] = (byte)(PanDMX % 256);
+                            packet[spot.Address + (def.TiltDMXBase - 2)] = (byte)(TiltDMX / 256);
+                            packet[spot.Address + (def.TiltDMXBase - 1)] = (byte)(TiltDMX % 256);
+                            packet[spot.Address + (def.ZoomDMXBase - 2)] = (byte)(spot.Zoom);
+                        }
+                        catch { }
                     }
                 }
 
@@ -2602,8 +2611,10 @@ namespace MidiApp
 
                 if (listenThread == null)
                 {
-                    listenThread = new Thread(new ThreadStart(listenLoop));
-                    listenThread.IsBackground = true;
+                    listenThread = new Thread(new ThreadStart(listenLoop))
+                    {
+                        IsBackground = true
+                    };
                     listenThread.Start();
                 }
 
@@ -2653,8 +2664,10 @@ namespace MidiApp
             try
             {
                 // Create new spot with sensible defaults
-                Follow_Spot spot = new Follow_Spot();
-                spot.MouseControlID = -1;
+                Follow_Spot spot = new Follow_Spot
+                {
+                    MouseControlID = -1
+                };
 
                 // assign next available head id
                 int nextHead = 1;
@@ -2732,8 +2745,10 @@ namespace MidiApp
             {
                 if (clientThread == null)
                 {
-                    clientThread = new Thread(new ThreadStart(clientLoop));
-                    clientThread.IsBackground = true;
+                    clientThread = new Thread(new ThreadStart(clientLoop))
+                    {
+                        IsBackground = true
+                    };
                 }
             }
             catch (Exception e)
@@ -2806,10 +2821,7 @@ namespace MidiApp
                                     return;
                                 }
 
-                                if (mainWindow.clientHandlers[clientID] != null)
-                                {
-                                    mainWindow.clientHandlers[clientID].shutdown();
-                                }
+                                mainWindow.clientHandlers[clientID]?.shutdown();
                                 mainWindow.clientHandlers[clientID] = this;
 
                                 mainWindow?.LogDebug("Server Command: " + buffer[0]);
@@ -2848,8 +2860,10 @@ namespace MidiApp
                                     recieved += client.Receive(rcv_buffer, recieved, res_length - recieved, SocketFlags.None);
                                 }
 
-                                BinaryFormatter deserializer = new BinaryFormatter();
-                                deserializer.AssemblyFormat = System.Runtime.Serialization.Formatters.FormatterAssemblyStyle.Simple;
+                                BinaryFormatter deserializer = new BinaryFormatter
+                                {
+                                    AssemblyFormat = System.Runtime.Serialization.Formatters.FormatterAssemblyStyle.Simple
+                                };
 
                                 dynamic newspots = deserializer.Deserialize(new System.IO.MemoryStream(rcv_buffer, false));
                                 //Console.WriteLine("DMX Update:" + newspots[0]);

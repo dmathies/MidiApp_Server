@@ -15,9 +15,6 @@ namespace MidiApp
         private double pan;
         private double tilt;
 
-        [field: NonSerialized()]
-        private FixtureType Fixture_Type = new MidiApp.FixtureType("Pointe");
-
         // keep a simple name of the fixture type for persistence and UI
         private string fixtureTypeName = "Pointe";
 
@@ -57,15 +54,15 @@ namespace MidiApp
         public double HeightOffset { get => heightOffset; set { heightOffset = value; OnPropertyChanged(); } }
         public double PanOffset { get => panOffset; set { panOffset = value; OnPropertyChanged(); } }
 
-        public FixtureType FixtureType { get => Fixture_Type; }
-
         public string FixtureTypeName { get => fixtureTypeName; }
 
-        public void setFixtureType (string type)
+        // compatibility property used by existing server code
+        public FixtureType FixtureType { get => new FixtureType(fixtureTypeName); }
+
+        public void setFixtureType(string type)
         {
-            // create a FixtureType from the named definition (falls back to a default if not found)
-            Fixture_Type = new FixtureType(type);
             fixtureTypeName = type;
+            OnPropertyChanged(nameof(FixtureTypeName));
         }
 
         public static string[] GetAvailableFixtureTypes()
@@ -76,7 +73,7 @@ namespace MidiApp
             }
             catch
             {
-                return new[] { "Pointe", "MegaPointe", "Perseo-S", "K10", "Alpha", "Mythos", "Mythos2" };
+                return new string[0];
             }
         }
 
@@ -89,90 +86,42 @@ namespace MidiApp
 
     }
 
-    public class FixtureType
-    {
-        private double m_PanRange;
-        private double m_TiltRange;
-        private bool m_PanInvert;
-        private bool m_TiltInvert;
-        private int m_PanDmxBaseChannel;
-        private int m_TiltDmxBaseChannel;
-        private int m_ZoomDmxChannel;
-        private int m_IrisDmxChannel;
-        private double m_ZoomMin;
-        private double m_ZoomMax;
-        private double m_irisMin;
-        private double m_irisMax;
-        private double m_PanOffset;
-
-        public FixtureType(FixtureTypeDefinition def)
+        public class FixtureType
         {
-            if (def == null)
-                throw new ArgumentNullException(nameof(def));
+            private MidiApp.Common.FixtureTypeDefinition def;
 
-            m_PanRange = def.PanRange;
-            m_TiltRange = def.TiltRange;
-            m_PanInvert = def.PanInvert;
-            m_TiltInvert = def.TiltInvert;
-            m_PanDmxBaseChannel = def.PanDMXBase;
-            m_TiltDmxBaseChannel = def.TiltDMXBase;
-            m_ZoomDmxChannel = def.ZoomDMXBase;
-            m_IrisDmxChannel = def.IrisDMXBase;
-            m_ZoomMin = def.ZoomMin;
-            m_ZoomMax = def.ZoomMax;
-            m_irisMin = def.IrisMin;
-            m_irisMax = def.IrisMax;
-            m_PanOffset = def.PanOffset;
-        }
-
-        // compatibility constructor: lookup definition by name and construct
-        public FixtureType(String type)
-        {
-            FixtureTypeDefinition def = MainWindow.GetFixtureDefinitionOrDefault(type);
-            if (def == null)
+            public FixtureType(string type)
             {
-                // fallback to sensible defaults for Pointe
-                def = new FixtureTypeDefinition
+                def = MainWindow.GetFixtureDefinitionOrDefault(type);
+                if (def == null)
                 {
-                    Name = "Pointe",
-                    PanRange = 540.0,
-                    TiltRange = 265.0,
-                    PanInvert = false,
-                    TiltInvert = false,
-                    PanDMXBase = 1,
-                    TiltDMXBase = 3,
-                    ZoomDMXBase = 30,
-                    IrisDMXBase = 0,
-                    ZoomMin = 42.0,
-                    ZoomMax = 3.0,
-                    IrisMin = 0.0,
-                    IrisMax = 0.0,
-                    PanOffset = 0
-                };
+                    def = new MidiApp.Common.FixtureTypeDefinition
+                    {
+                        Name = "Pointe",
+                        PanRange = 540.0,
+                        TiltRange = 265.0,
+                        PanInvert = false,
+                        TiltInvert = false,
+                        PanDMXBase = 1,
+                        TiltDMXBase = 3,
+                        ZoomDMXBase = 30,
+                        IrisDMXBase = 0,
+                        ZoomMin = 42.0,
+                        ZoomMax = 3.0,
+                        IrisMin = 0.0,
+                        IrisMax = 0.0,
+                        PanOffset = 0
+                    };
+                }
             }
 
-            m_PanRange = def.PanRange;
-            m_TiltRange = def.TiltRange;
-            m_PanInvert = def.PanInvert;
-            m_TiltInvert = def.TiltInvert;
-            m_PanDmxBaseChannel = def.PanDMXBase;
-            m_TiltDmxBaseChannel = def.TiltDMXBase;
-            m_ZoomDmxChannel = def.ZoomDMXBase;
-            m_IrisDmxChannel = def.IrisDMXBase;
-            m_ZoomMin = def.ZoomMin;
-            m_ZoomMax = def.ZoomMax;
-            m_irisMin = def.IrisMin;
-            m_irisMax = def.IrisMax;
-            m_PanOffset = def.PanOffset;
+            public double PanRange => def.PanRange;
+            public double TiltRange => def.TiltRange;
+            public bool PanInvert => def.PanInvert;
+            public bool TiltInvert => def.TiltInvert;
+            public int PanDMX_BASE => def.PanDMXBase;
+            public int TiltDMX_BASE => def.TiltDMXBase;
+            public int ZoomDMX_BASE => def.ZoomDMXBase;
+            public int IrisDMX_BASE => def.IrisDMXBase;
         }
-
-        public double PanRange { get => m_PanRange; }
-        public double TiltRange { get => m_TiltRange; }
-        public bool PanInvert { get => m_PanInvert; }
-        public bool TiltInvert { get => m_TiltInvert; }
-        public int PanDMX_BASE { get => m_PanDmxBaseChannel; }
-        public int TiltDMX_BASE { get => m_TiltDmxBaseChannel; }
-        public int ZoomDMX_BASE { get => m_ZoomDmxChannel; }
-        public int IrisDMX_BASE { get => m_IrisDmxChannel; }
-    }
 }

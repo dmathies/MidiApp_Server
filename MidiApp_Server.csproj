@@ -7,7 +7,7 @@
     <ProjectGuid>{05AB5FDB-A564-4051-9C86-120B06BDDEB6}</ProjectGuid>
     <OutputType>WinExe</OutputType>
     <RootNamespace>MidiApp</RootNamespace>
-    <AssemblyName>MidiApp</AssemblyName>
+    <AssemblyName>MidiApp_Server</AssemblyName>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
@@ -99,7 +99,6 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
-    <Compile Include="FixtureTypeDefinition.cs" />
     <Compile Include="FixtureTypeManager.xaml.cs">
       <DependentUpon>FixtureTypeManager.xaml</DependentUpon>
     </Compile>
@@ -190,9 +189,9 @@
       <Project>{216D055D-904D-4AAA-899A-7F780AEE9AEA}</Project>
       <Name>ArtNet</Name>
     </ProjectReference>
-    <ProjectReference Include="..\rawinputsharp\RawInputSharp\RawInputSharp.csproj">
-      <Project>{a409e257-14da-4b78-b875-1456035481b8}</Project>
-      <Name>RawInputSharp</Name>
+    <ProjectReference Include="..\MidiApp.Common\MidiApp.Common.csproj">
+      <Project>{82093ff0-b324-aa90-868f-632492bc80ae}</Project>
+      <Name>MidiApp.Common</Name>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
