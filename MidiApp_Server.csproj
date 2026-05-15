@@ -170,6 +170,7 @@
     <Content Include="resources.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <None Include="publish.ps1" />
     <None Include="resources_back.json" />
   </ItemGroup>
   <ItemGroup>
