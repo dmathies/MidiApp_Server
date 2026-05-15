@@ -12,7 +12,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.Serialization.Formatters.Binary;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -24,6 +24,8 @@ using InputDevice = Sanford.Multimedia.Midi.InputDevice;
 
 namespace MidiApp
 {
+
+    // (RedirectingBinder removed - BinaryFormatter usage replaced with JSON envelopes)
 
     /// <summary>
     /// Interaction logic for MainWindow.xaml
@@ -97,9 +99,9 @@ namespace MidiApp
             try
             {
                 // serialize current resources
-                String resource = Newtonsoft.Json.JsonConvert.SerializeObject(getAppResource());
-                int length = Encoding.Default.GetByteCount(resource);
-                byte[] body = Encoding.Default.GetBytes(resource);
+                string resource = Newtonsoft.Json.JsonConvert.SerializeObject(getAppResource());
+                byte[] body = Encoding.UTF8.GetBytes(resource);
+                int length = body.Length;
 
                 for (int i = 0; i < clientHandlers.Length; i++)
                 {
@@ -112,7 +114,7 @@ namespace MidiApp
                         if (client == null || !client.Connected) continue;
 
                         byte[] op_buffer = new byte[length + 4];
-                        op_buffer[0] = (byte)MessageType.ConfigureClient; // 1
+                        op_buffer[0] = (byte)MidiApp.Common.MessageType.ConfigureClient; // 1
                         op_buffer[1] = (byte)(length / 256);
                         op_buffer[2] = (byte)(length & 0xFF);
                         op_buffer[3] = (byte)(i); // client slot id (0-based)
@@ -1637,7 +1639,7 @@ namespace MidiApp
 
         public void SendClientMessage(int clientID, String message, String spots, int timeout)
         {
-            clientMesage msg = new clientMesage
+            MidiApp.Common.ClientMessage msg = new MidiApp.Common.ClientMessage
             {
                 clientID = clientID,
                 message = WebUtility.UrlDecode(message),
@@ -1676,36 +1678,41 @@ namespace MidiApp
             if (p == 0)
                 msg.spots = null;
 
-            System.IO.MemoryStream stream = new System.IO.MemoryStream();
-            BinaryFormatter serializer = new BinaryFormatter();
-            serializer.Serialize(stream, msg);
-            byte[] buffer = new byte[stream.Length + 3];
-            buffer[0] = (byte)MessageType.Message; // Message
-            buffer[1] = (byte)(stream.Length / 256);
-            buffer[2] = (byte)(stream.Length & 0xFF);
-            stream.ToArray();
-
-            Array.Copy(stream.ToArray(), 0, buffer, 3, stream.Length);
-
-            if (clientID < clientHandlers.Length)
+            try
             {
-                ClientHandler ch = clientHandlers[clientID];
+                var env = new MidiApp.Common.MessageEnvelope { Version = MidiApp.Common.Protocol.ProtocolVersion, Type = MidiApp.Common.MessageType.Message, Payload = msg };
+                string json = Newtonsoft.Json.JsonConvert.SerializeObject(env);
+                // ensure payload is valid UTF8 bytes
+                byte[] payload = Encoding.UTF8.GetBytes(json);
+                int len = payload.Length;
+                byte[] buffer = new byte[len + 3];
+                buffer[0] = (byte)MidiApp.Common.MessageType.Message;
+                buffer[1] = (byte)(len / 256);
+                buffer[2] = (byte)(len & 0xFF);
+                Array.Copy(payload, 0, buffer, 3, len);
 
-                if (ch != null)
+                if (clientID < clientHandlers.Length)
                 {
-                    try
+                    ClientHandler ch = clientHandlers[clientID];
+                    if (ch != null)
                     {
-                        Socket client = ch.getClient();
-
-                        if (client.Connected)
-                            client.Send(buffer, (int)stream.Length + 3, SocketFlags.None);
-                    }
-                    catch (Exception e)
-                    {
-                        ch.shutdown();
-                        Log(e, $"Failed to send message to client {clientID}, shutting down connection");
+                        try
+                        {
+                            Socket client = ch.getClient();
+                            if (client.Connected)
+                                client.Send(buffer, len + 3, SocketFlags.None);
+                        }
+                        catch (Exception e)
+                        {
+                            ch.shutdown();
+                            Log(e, $"Failed to send message to client {clientID}, shutting down connection");
+                        }
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "SendClientMessage failed");
             }
 
         }
@@ -1986,38 +1993,56 @@ namespace MidiApp
 
         void informClients()
         {
-            System.IO.MemoryStream stream = new System.IO.MemoryStream();
-            BinaryFormatter serializer = new BinaryFormatter();
-            serializer.Serialize(stream, m_spots);
-            byte[] buffer = new byte[stream.Length + 3];
-            buffer[0] = (byte)MessageType.SpotUpdate; // Position Update
-            buffer[1] = (byte)(stream.Length / 256);
-            buffer[2] = (byte)(stream.Length & 0xFF);
-            stream.ToArray();
-
-            Array.Copy(stream.ToArray(), 0, buffer, 3, stream.Length);
-
-            for(int c = 0; c<clientHandlers.Length; c++)
+            try
             {
-                ClientHandler ch = clientHandlers[c];
-
-                if (ch != null)
+                var states = new System.Collections.Generic.List<MidiApp.Common.SpotState>();
+                foreach (var s in m_spots)
                 {
-                    try
+                    states.Add(new MidiApp.Common.SpotState
                     {
-                        Socket client = ch.getClient();
-
-                        if (client.Connected)
-                            client.Send(buffer, (int)stream.Length + 3, SocketFlags.None);
-                    }
-                    catch (Exception)
-                    {
-                        ch.shutdown();
-                    }
+                        Pan = s.Pan,
+                        Tilt = s.Tilt,
+                        Zoom = s.Zoom,
+                        HeightOffset = s.HeightOffset,
+                        TargetX = s.Target.X,
+                        TargetY = s.Target.Y,
+                        TargetZ = s.Target.Z,
+                        MouseControlID = s.MouseControlID
+                    });
                 }
 
-            }
+                var env = new MidiApp.Common.MessageEnvelope { Version = MidiApp.Common.Protocol.ProtocolVersion, Type = MidiApp.Common.MessageType.SpotUpdate, Payload = states };
+                string json = Newtonsoft.Json.JsonConvert.SerializeObject(env);
+                byte[] payload = Encoding.UTF8.GetBytes(json);
+                int len = payload.Length;
+                byte[] buffer = new byte[len + 3];
+                buffer[0] = (byte)MidiApp.Common.MessageType.SpotUpdate;
+                buffer[1] = (byte)(len / 256);
+                buffer[2] = (byte)(len & 0xFF);
+                Array.Copy(payload, 0, buffer, 3, len);
 
+                for (int c = 0; c < clientHandlers.Length; c++)
+                {
+                    ClientHandler ch = clientHandlers[c];
+                    if (ch != null)
+                    {
+                        try
+                        {
+                            Socket client = ch.getClient();
+                            if (client.Connected)
+                                client.Send(buffer, len + 3, SocketFlags.None);
+                        }
+                        catch (Exception)
+                        {
+                            ch.shutdown();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log(ex, "informClients failed");
+            }
         }
 
         void ArtNetListner()
@@ -2793,12 +2818,12 @@ namespace MidiApp
                     int count = client.Receive(buffer, 1, SocketFlags.None);
                     mainWindow.FSactivity(clientID);
 
-                    switch ((MessageType)buffer[0])
+                    switch ((MidiApp.Common.MessageType)buffer[0])
                     {
-                        case MessageType.Initialize:
+                        case MidiApp.Common.MessageType.Initialize:
                             mainWindow?.LogDebug("Server Command: " + buffer[0]);
                             break;
-                        case MessageType.ConfigureClient:
+                        case MidiApp.Common.MessageType.ConfigureClient:
                             {
                                 client.Receive(buffer, 1, 1, SocketFlags.None);
                                 clientID = buffer[1] - 1;
@@ -2825,18 +2850,18 @@ namespace MidiApp
                                 mainWindow.clientHandlers[clientID] = this;
 
                                 mainWindow?.LogDebug("Server Command: " + buffer[0]);
-                                String resource = Newtonsoft.Json.JsonConvert.SerializeObject(mainWindow.getAppResource());
-
-                                Encoding.Default.GetBytes(resource);
-
-                                int length = Encoding.Default.GetByteCount(resource);
+                                // Wrap config in envelope for versioning
+                                var configEnv = new MidiApp.Common.MessageEnvelope { Version = MidiApp.Common.Protocol.ProtocolVersion, Type = MidiApp.Common.MessageType.ConfigureClient, Payload = mainWindow.getAppResource() };
+                                string json = Newtonsoft.Json.JsonConvert.SerializeObject(configEnv);
+                                byte[] resourceBytes = Encoding.UTF8.GetBytes(json);
+                                int length = resourceBytes.Length;
                                 byte[] op_buffer = new byte[length + 4];
                                 op_buffer[0] = 1; // Server Update
                                 op_buffer[1] = (byte)(length / 256);
                                 op_buffer[2] = (byte)(length & 0xFF);
                                 op_buffer[3] = (byte)clientID;
 
-                                Encoding.Default.GetBytes(resource, 0, resource.Length, op_buffer, 4);
+                                Array.Copy(resourceBytes, 0, op_buffer, 4, length);
                                 try
                                 {
                                     if (client.Connected)
@@ -2849,7 +2874,50 @@ namespace MidiApp
                             }
                             break;
 
-                        case MessageType.SpotUpdate:
+                        case MidiApp.Common.MessageType.SpotUpdate:
+                            {
+
+                                client.Receive(buffer, 1, 2, SocketFlags.None);
+                                int res_length = buffer[1] * 256 + buffer[2];
+                                byte[] rcv_buffer = new byte[res_length];
+                                int recieved = 0;
+                                while (recieved < res_length)
+                                {
+                                    recieved += client.Receive(rcv_buffer, recieved, res_length - recieved, SocketFlags.None);
+                                }
+
+                                // parse JSON spot update
+                                try
+                                {
+                                    string json = Encoding.UTF8.GetString(rcv_buffer);
+                                    var env = Newtonsoft.Json.JsonConvert.DeserializeObject<MidiApp.Common.MessageEnvelope>(json);
+                                    if (env != null && env.Type == MidiApp.Common.MessageType.SpotUpdate)
+                                    {
+                                        var arr = ((Newtonsoft.Json.Linq.JArray)env.Payload).ToObject<System.Collections.Generic.List<MidiApp.Common.SpotState>>();
+                                        for (int i = 0; i < MainWindow.m_spots.Count && i < arr.Count; i++)
+                                        {
+                                            if (MainWindow.m_spots[i].MouseControlID == clientID)
+                                            {
+                                                var s = arr[i];
+                                                MainWindow.m_spots[i].Pan = s.Pan;
+                                                MainWindow.m_spots[i].Tilt = s.Tilt;
+                                                MainWindow.m_spots[i].Zoom = s.Zoom;
+                                                MainWindow.m_spots[i].HeightOffset = s.HeightOffset;
+                                                MainWindow.m_spots[i].Target = new System.Windows.Media.Media3D.Point3D(s.TargetX, s.TargetY, s.TargetZ);
+                                            }
+                                        }
+
+                                        mainWindow.updateDMX();
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    Console.WriteLine("Failed to parse SpotUpdate JSON: " + ex.Message);
+                                }
+
+                            }
+                            break;
+                        case MidiApp.Common.MessageType.Message:
                             {
                                 client.Receive(buffer, 1, 2, SocketFlags.None);
                                 int res_length = buffer[1] * 256 + buffer[2];
@@ -2860,32 +2928,20 @@ namespace MidiApp
                                     recieved += client.Receive(rcv_buffer, recieved, res_length - recieved, SocketFlags.None);
                                 }
 
-                                BinaryFormatter deserializer = new BinaryFormatter
+                                try
                                 {
-                                    AssemblyFormat = System.Runtime.Serialization.Formatters.FormatterAssemblyStyle.Simple
-                                };
-
-                                dynamic newspots = deserializer.Deserialize(new System.IO.MemoryStream(rcv_buffer, false));
-                                //Console.WriteLine("DMX Update:" + newspots[0]);
-                                for (int i = 0; i < MainWindow.m_spots.Count; i++)
-                                {
-                                    if (MainWindow.m_spots[i].MouseControlID == clientID)
+                                    string json = Encoding.UTF8.GetString(rcv_buffer);
+                                    var env = Newtonsoft.Json.JsonConvert.DeserializeObject<MidiApp.Common.MessageEnvelope>(json);
+                                    if (env != null && env.Type == MidiApp.Common.MessageType.Message)
                                     {
-                                        MainWindow.m_spots[i].Pan = newspots[i].Pan;
-                                        MainWindow.m_spots[i].Tilt = newspots[i].Tilt;
-
-                                        MainWindow.m_spots[i].Target = newspots[i].Target;
-
-                                        MainWindow.m_spots[i].Zoom = newspots[i].Zoom;
-
-                                        MainWindow.m_spots[i].HeightOffset = newspots[i].HeightOffset;
-;
-                                        // Console.WriteLine("Zoom{i}=" + newspots[i].Zoom);
+                                        var msg = ((Newtonsoft.Json.Linq.JObject)env.Payload).ToObject<MidiApp.Common.ClientMessage>();
+                                        // message handling
                                     }
                                 }
-
-                                mainWindow.updateDMX();
-
+                                catch (Exception ex)
+                                {
+                                    Console.WriteLine("Failed to parse Message JSON: " + ex.Message);
+                                }
                             }
                             break;
 
@@ -2896,8 +2952,10 @@ namespace MidiApp
 
                 }
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                Console.WriteLine("Exception in clientLoop: " + e);
+
                 shutdown();
             }
 
@@ -2905,21 +2963,4 @@ namespace MidiApp
     }
 }
 
-[Serializable]
-public struct clientMesage
-{
-    public int clientID;
-    public String message;
-    public int[] spots;
-    public int[] zooms;
-    public double[] HeightOffsets;
-    public int timeout;
-}
-
-enum MessageType
-{
-    Initialize = 0,
-    ConfigureClient = 1,
-    SpotUpdate = 2,         // Spot position update
-    Message = 3            //Message box
-}
+// duplicate legacy types removed - use MidiApp.Common types

@@ -189,6 +189,10 @@
       <Project>{216D055D-904D-4AAA-899A-7F780AEE9AEA}</Project>
       <Name>ArtNet</Name>
     </ProjectReference>
+    <ProjectReference Include="MidiApp.Common\MidiApp.Common.csproj">
+      <Project>{9d047cee-214f-3e8e-2cf9-90582212a0d5}</Project>
+      <Name>MidiApp.Common</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Import Project="packages\Microsoft.Extensions.Logging.Abstractions.6.0.0\build\Microsoft.Extensions.Logging.Abstractions.targets" Condition="Exists('packages\Microsoft.Extensions.Logging.Abstractions.6.0.0\build\Microsoft.Extensions.Logging.Abstractions.targets')" />
